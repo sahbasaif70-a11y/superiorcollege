@@ -1,5 +1,6 @@
 package com.a143.superiorcollege
 
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -68,7 +69,10 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.ArrowDropDown
-
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowUp
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.filled.Logout
 
 
 data class StudentMenuItem(
@@ -172,7 +176,7 @@ fun StudentDashboardScreen(initialScreen: String = "Dashboard") {
     val currentUser = auth.currentUser
 
     var finalResultUrl by remember { mutableStateOf<String?>(null) }
-    var studentSemester by remember { mutableStateOf("") }
+    var studentSubLevel by remember { mutableStateOf("") }
     // 2. States to hold Firebase data
     var studentName by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("Loading...") }
     var studentClass by androidx.compose.runtime.remember {
@@ -205,7 +209,7 @@ fun StudentDashboardScreen(initialScreen: String = "Dashboard") {
                         studentShift = document.getString("shift") ?: "Not Assigned"
 // Dynamically fetch Roll Number and Semester from profile
                         studentRollNumber = document.getString("rollNumber") ?: ""
-                        studentSemester = document.getString("semester") ?: ""
+                        studentSubLevel = document.getString("subLevel") ?: ""
 
                         // --- ADD THIS LINE HERE ---
                         if (studentShift != "Not Assigned") {
@@ -216,9 +220,6 @@ fun StudentDashboardScreen(initialScreen: String = "Dashboard") {
                                 }
                         }
 
-                        // Fetching stats (Assuming these fields exist in your user doc)
-                        attendance = document.getString("attendance") ?: "0%"
-                        cgpa = document.getString("cgpa") ?: "0.0"
 
                         // NEW: Fetch the PDF result link uploaded by Admin
                         finalResultUrl = document.getString("finalResultUrl")
@@ -242,8 +243,7 @@ fun StudentDashboardScreen(initialScreen: String = "Dashboard") {
         StudentMenuItem("Timetable", R.drawable.ic_launcher_foreground, Color(0xFFFF9800)) {
             currentScreen = "Timetable"
         },
-        StudentMenuItem("Fee Status", R.drawable.ic_launcher_foreground, Color(0xFFE91E63)) {},
-        StudentMenuItem("Assignments", R.drawable.ic_launcher_foreground, Color(0xFFE91E63)) {
+       StudentMenuItem("Assignments", R.drawable.ic_launcher_foreground, Color(0xFFE91E63)) {
             currentScreen = "Assignments"
         },
         StudentMenuItem("Notices", R.drawable.ic_launcher_foreground, Color(0xFF673AB7)) {
@@ -253,8 +253,7 @@ fun StudentDashboardScreen(initialScreen: String = "Dashboard") {
         StudentMenuItem("Library", R.drawable.ic_launcher_foreground, Color(0xFF009688)) {
             currentScreen = "Resources"
         },
-        StudentMenuItem("Syllabus", R.drawable.ic_launcher_foreground, Color(0xFF795548)) {}
-    )
+        )
 
     // Wrap your existing dashboard Column in this when check:
     when (currentScreen) {
@@ -263,7 +262,7 @@ fun StudentDashboardScreen(initialScreen: String = "Dashboard") {
                 onBack = { currentScreen = "Dashboard" },
                 studentClass = studentClass,
                 studentRollNumber = studentRollNumber,
-                semester = studentSemester // Pass the dynamic se
+               subLevel = studentSubLevel // Pass the dynamic se
             )
 
         }
@@ -275,6 +274,7 @@ fun StudentDashboardScreen(initialScreen: String = "Dashboard") {
         "Assignments" -> {
             StudentAssignmentScreen(
                 studentClass = studentClass,
+                studentLevel = studentSubLevel,
                 onBack = { currentScreen = "Dashboard" }
             )
         }
@@ -282,17 +282,20 @@ fun StudentDashboardScreen(initialScreen: String = "Dashboard") {
         "Resources" -> {
             StudentResourcesScreen(
                 studentClass = studentClass,
+                studentLevel = studentSubLevel,
                 onBack = { currentScreen = "Dashboard" }
             )
 
         }
 
         "Timetable" -> {
-                StudentTimetableScreen(
+            StudentTimetableScreen(
                 studentClass = studentClass,
-        onBack = { currentScreen = "Dashboard" }
+                studentLevel = studentSubLevel,
+                studentShift = studentShift,
+                onBack = { currentScreen = "Dashboard" }
             )
-    }
+        }
         "Attendance" -> {
             StudentAttendanceScreen(
                 studentClass = studentClass,
@@ -307,16 +310,13 @@ fun StudentDashboardScreen(initialScreen: String = "Dashboard") {
                 // ... (Your existing StudentHeader, Stats Row, and Grid code)
 
                 // 1. Student Custom Header
-                StudentHeader(name = studentName, className = studentClass, shift = studentShift)
+                StudentHeader(name = studentName, className = studentClass, shift = studentShift, subLevel = studentSubLevel, onLogout = {
+                    auth.signOut()
+                    context.startActivity(Intent(context, SignInActivity::class.java))
+                })
                 // --- BOARD RESULT BUTTON (Only shows if Admin uploaded a file) ---
                 if (!finalResultUrl.isNullOrEmpty()) {
                     BoardResultButton(context, finalResultUrl!!)
-                }
-                Row(modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AcademicStatCard("Attendance", attendance, Color(0xFF4CAF50), Modifier.weight(1f))
-                    AcademicStatCard("CGPA", cgpa, Color(0xFF2196F3), Modifier.weight(1f))
                 }
 
                 Text("Academic Services", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
@@ -392,7 +392,7 @@ fun AcademicStatCard(label: String, value: String, color: Color, modifier: Modif
     }
 }
 @Composable
-fun StudentHeader(name: String, className: String, shift: String) {
+fun StudentHeader(name: String, className: String, shift: String, subLevel: String, onLogout: () -> Unit) {
     val primaryTeal = Color(0xFF00695C)
     val accentTeal = Color(0xFF009688)
     val glassWhite = Color.White.copy(alpha = 0.15f)
@@ -476,6 +476,13 @@ fun StudentHeader(name: String, className: String, shift: String) {
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                // LOGOUT BUTTON
+                IconButton(
+                    onClick = onLogout,
+                    modifier = Modifier.background(Color.White.copy(alpha = 0.2f), CircleShape)
+                ) {
+                    Icon(Icons.Default.Logout, contentDescription = "Logout", tint = Color.White)
+                }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -485,7 +492,7 @@ fun StudentHeader(name: String, className: String, shift: String) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InfoPill(text = className, icon = Icons.Default.School)
+                InfoPill(text = "${className}-${subLevel}", icon = Icons.Default.School)
                 InfoPill(text = shift, icon = Icons.Default.Schedule)
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -507,6 +514,7 @@ fun StudentHeader(name: String, className: String, shift: String) {
                         Text("ACTIVE", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
+
             }
         }
     }
@@ -568,7 +576,7 @@ fun StudentResultsScreen(
                              onBack: () -> Unit,
                              studentClass: String,
                              studentRollNumber: String,
-                             semester: String // Add this parameter
+                             subLevel: String // Add this parameter
 ) {
     val context = LocalContext.current
     val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
@@ -577,7 +585,8 @@ fun StudentResultsScreen(
     var isLoading by remember { mutableStateOf(true) }
     var isResultPublished by remember { mutableStateOf(false) }
 
-    LaunchedEffect(studentRollNumber, semester, studentClass) {
+    LaunchedEffect(studentRollNumber, subLevel, studentClass) {
+
         val uid = auth.currentUser?.uid // Define UID locally from the 'auth' instance
         // Wait until we actually have the data from the user profile
         if (studentClass.isBlank() || studentClass == "Not Assigned") return@LaunchedEffect
@@ -589,45 +598,51 @@ fun StudentResultsScreen(
             .get()
             .addOnSuccessListener { settingsDoc ->
                 // Dynamic key: matches "publish_BS IT" or "publish_ICS"
-                val publishKey = "publish_$studentClass"
+                val publishKey = "publish_${studentClass}_$subLevel"
                 // This matches the "publish_$program" key used in the Admin Publication Screen
                 isResultPublished = settingsDoc.getBoolean(publishKey) ?: false
 
                 if (isResultPublished && uid != null) {
                     db.collection("mid_term_results")
                         .document(studentClass)
-                        .collection("records")
+                        .collection(subLevel)
                         .document(uid)
                         .get()
                         .addOnSuccessListener { snapshot ->
                             if (snapshot.exists()) {
                                 // 1. Manually parse the 'marks' array from Firestore
-                                val rawMarks = snapshot.get("marks") as? List<Map<String, Any>>
-                                    ?: emptyList()
+                                val rawMarks = snapshot.get("marks") as? List<Map<String, Any>> ?: emptyList()
                                 val parsedMarks = rawMarks.map { map ->
-                                    SubjectMark(
-                                        subjectName = map["subjectName"] as? String
-                                            ?: "Unknown",
-                                        obtainedMarks = (map["obtainedMarks"] as? Long)?.toInt()
-                                            ?: 0,
-                                        totalMarks = (map["totalMarks"] as? Long)?.toInt() ?: 0
+                                    MarkEntry(
+                                        // Use the key "subject" to match your Firestore data
+                                        subjectName = map["subject"] as? String ?: "Unknown",
+                                        obtainedMarks = map["obtainedMarks"]?.toString() ?: "0",
+                                        totalMarks = map["totalMarks"]?.toString() ?: "0"
                                     )
                                 }
-                                // 2. Set the result object
+                                // FIX: Create result object with all required fields
                                 midTermResult = StudentMidResult(
-                                    studentName = snapshot.getString("studentName") ?: "",
+                                    studentName = snapshot.getString("studentName") ?: "Student",
                                     rollNumber = snapshot.getString("rollNumber") ?: "",
                                     status = snapshot.getString("status") ?: "Active",
                                     marks = parsedMarks
                                 )
                             }
-
                             isLoading = false
                         }
+
+                        .addOnFailureListener {
+                            isLoading = false
+                        }
+                } else {
+                    isLoading = false
                 }
             }
-
+            .addOnFailureListener {
+                isLoading = false
+            }
     }
+
 
     Scaffold(
         topBar = {
@@ -669,7 +684,11 @@ fun StudentResultsScreen(
                 Text("Result record not found.", modifier = Modifier.align(Alignment.Center))
             } else {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    ResultCard(midTermResult!!)
+                    ResultCard(
+                        result = midTermResult!!,
+                        studentClass = studentClass,
+                        studentSemester = subLevel
+                    )
                 }
             }
         }
@@ -677,13 +696,17 @@ fun StudentResultsScreen(
 }
 // ---- Result model in Student Dashboard -----
 @Composable
-fun ResultCard(result: StudentMidResult) {
+fun ResultCard(
+    result: StudentMidResult,
+    studentClass: String,      // Added Parameter
+    studentSemester: String
+) {
     val primaryTeal = Color(0xFF00796B)
     val lightTeal = Color(0xFFE0F2F1)
 
     // Calculate totals for the summary section
-    val totalObtained = result.marks.sumOf { it.obtainedMarks }
-    val totalPossible = result.marks.sumOf { it.totalMarks }
+    val totalObtained = result.marks.sumOf { it.obtainedMarks.toIntOrNull() ?: 0 }
+    val totalPossible = result.marks.sumOf { it.totalMarks.toIntOrNull() ?: 0 }
     val percentage = if (totalPossible > 0) (totalObtained.toFloat() / totalPossible * 100) else 0f
     val isPass = percentage >= 40 // Adjust passing criteria as needed
 
@@ -709,7 +732,7 @@ fun ResultCard(result: StudentMidResult) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "MID-TERM REPORT",
+                        text = "MID-TERM PERFORMANCE",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White,
                         letterSpacing = 1.2.sp
@@ -749,7 +772,7 @@ fun ResultCard(result: StudentMidResult) {
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "Roll Number: ${result.rollNumber}",
+                            text = "Roll Number: ${result.rollNumber}| $studentClass ($studentSemester)",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.Gray
                         )
@@ -779,7 +802,7 @@ fun ResultCard(result: StudentMidResult) {
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "${mark.obtainedMarks}",
+                            text = mark.obtainedMarks,
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Bold,
                             color = primaryTeal
@@ -849,13 +872,19 @@ fun NotificationHistoryScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         db.collection("notifications")
             .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+
             .addSnapshotListener { snapshot, _ ->
                 notifications.clear()
                 snapshot?.documents?.forEach { doc ->
-                    // Add the document ID to the data so we can use it if needed
-                    val data = doc.data?.toMutableMap() ?: mutableMapOf()
-                    data["id"] = doc.id
-                    notifications.add(data)
+                    val target = doc.getString("target") ?: "All"
+                    // ONLY add notification if it is for Students or Everyone
+                    if (target == "Students" || target == "All") {
+
+                        // Add the document ID to the data so we can use it if needed
+                        val data = doc.data?.toMutableMap() ?: mutableMapOf()
+                        data["id"] = doc.id
+                        notifications.add(data)
+                    }
                 }
                 isLoading = false
             }
@@ -978,16 +1007,17 @@ fun NotificationHistoryCard(data: Map<String, Any>) {
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StudentAssignmentScreen(studentClass: String, onBack: () -> Unit) {
+fun StudentAssignmentScreen(studentClass: String, studentLevel: String, onBack: () -> Unit) {
     val db = Firebase.firestore
     val assignments = remember { mutableStateListOf<Map<String, Any>>() }
     var isLoading by remember { mutableStateOf(true) }
 
     // Fetch assignments where className matches student's class
-    LaunchedEffect(studentClass) {
+    LaunchedEffect(studentClass,  studentLevel) {
         if (studentClass.isNotEmpty()) {
             db.collection("assignments")
                 .whereEqualTo("className", studentClass)
+                .whereEqualTo("subLevel", studentLevel) // Added subLevel filter
                 .addSnapshotListener { snapshot, _ ->
                     assignments.clear()
                     snapshot?.documents?.forEach { doc ->
@@ -1003,7 +1033,12 @@ fun StudentAssignmentScreen(studentClass: String, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("My Assignments", fontWeight = FontWeight.Bold) },
+                title = {
+                    Column {
+                        Text("My Assignments", fontWeight = FontWeight.Bold)
+                        Text("$studentClass ($studentLevel)", fontSize = 11.sp, color = Color.Gray)
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
@@ -1127,7 +1162,7 @@ fun AssignmentCard(data: Map<String, Any>) {
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StudentResourcesScreen(studentClass: String, onBack: () -> Unit) {
+fun StudentResourcesScreen(studentClass: String, studentLevel: String, onBack: () -> Unit) {
     val db = Firebase.firestore
     val resources = remember { mutableStateListOf<Map<String, Any>>() }
     var isLoading by remember { mutableStateOf(true) }
@@ -1137,6 +1172,7 @@ fun StudentResourcesScreen(studentClass: String, onBack: () -> Unit) {
         if (studentClass.isNotEmpty()) {
             db.collection("resources")
                 .whereEqualTo("className", studentClass)
+                .whereEqualTo("subLevel", studentLevel) // Added subLevel filter
                 .addSnapshotListener { snapshot, _ ->
                     resources.clear()
                     snapshot?.documents?.forEach { doc ->
@@ -1152,7 +1188,12 @@ fun StudentResourcesScreen(studentClass: String, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Study Material", fontWeight = FontWeight.Bold) },
+                title = {
+                    Column {
+                    Text("Study Material", fontWeight = FontWeight.Bold)
+                    Text("$studentClass ($studentLevel)", fontSize = 11.sp, color = Color.Gray)
+                }
+                        },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
@@ -1255,28 +1296,59 @@ fun ResourceCard(data: Map<String, Any>, onOpen: (String) -> Unit) {
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StudentTimetableScreen(studentClass: String, onBack: () -> Unit) {
+fun StudentTimetableScreen(studentClass: String, studentLevel: String, studentShift: String, onBack: () -> Unit) {
     val db = Firebase.firestore
     var selectedDay by remember { mutableStateOf("Monday") }
     val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 
-    // State to hold the day's routine
-    var dayRoutine by remember { mutableStateOf<DayTimetable?>(null) }
+    // State to hold the fetched slots
+    val timetableData = remember { mutableStateListOf<TimetableSlot>() }
     var isLoading by remember { mutableStateOf(true) }
 
-    // Logic: Fetch the Global Master Plan for this specific class and day
-    LaunchedEffect(selectedDay, studentClass) {
-        if (studentClass.isNotEmpty()) {
-            isLoading = true
-            // Predictable Document ID: e.g., "BS IT-4th_Monday"
-            val documentId = "${studentClass}_$selectedDay"
+    // Fetch timings from the config (the headers)
+    var morningSlots by remember { mutableStateOf(listOf<String>()) }
+    var eveningSlots by remember { mutableStateOf(listOf<String>()) }
+    // Inside StudentTimetableScreen
+    var isPublished by remember { mutableStateOf(false) }
+    // 1. Sync Timings and Timetable Data
+    // 1. Monitor the "Published" status
+    LaunchedEffect(studentClass, studentLevel, studentShift) {
+        db.collection("published_metadata")
+            .document("${studentClass}_${studentLevel}_${studentShift}")
+            .addSnapshotListener { snapshot, _ ->
+                val live = snapshot?.getBoolean("isLive") ?: false
+                isPublished = live
 
-            db.collection("global_timetables")
-                .document(documentId)
-                .addSnapshotListener { snapshot, e ->
-                    if (e == null && snapshot != null) {
-                        dayRoutine = snapshot.toObject(DayTimetable::class.java)
-                    }
+                // If the document doesn't exist or isn't live, stop loading
+                if (!live) {
+                    isLoading = false
+                }
+            }
+    }
+
+    // 2. Fetch Timings and Lectures ONLY when isPublished becomes true
+    LaunchedEffect(isPublished, studentClass, studentLevel) {
+        if (isPublished) {
+            isLoading = true
+
+            // Fetch the Time Config first
+            db.collection("metadata").document("timetable_config")
+                .get().addOnSuccessListener { snapshot ->
+                    morningSlots = snapshot.get("morningSlots") as? List<String> ?: emptyList()
+                    eveningSlots = snapshot.get("eveningSlots") as? List<String> ?: emptyList()
+
+                    // After getting slots, fetch the actual lectures
+                    db.collection("timetables")
+                        .whereEqualTo("program", studentClass)
+                        .whereEqualTo("subLevel", studentLevel)
+                        .addSnapshotListener { snapshot, _ ->
+                            timetableData.clear()
+                            snapshot?.toObjects(TimetableSlot::class.java)?.let {
+                                timetableData.addAll(it)
+                            }
+                            isLoading = false
+                        }
+                }.addOnFailureListener {
                     isLoading = false
                 }
         }
@@ -1287,8 +1359,8 @@ fun StudentTimetableScreen(studentClass: String, onBack: () -> Unit) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Class Routine", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(studentClass, fontSize = 12.sp, color = Color.Gray)
+                        Text("Class Timetable", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("$studentClass ($studentLevel)", fontSize = 12.sp, color = Color.Gray)
                     }
                 },
                 navigationIcon = {
@@ -1299,86 +1371,62 @@ fun StudentTimetableScreen(studentClass: String, onBack: () -> Unit) {
             )
         }
     ) { padding ->
-        Column(modifier = Modifier
-            .padding(padding)
-            .fillMaxSize()
-            .background(Color(0xFFF1F3F4))) {
-
-            // 1. Day Selector (Tabs)
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(Color.White)
+        ) {
+            // Day Selector
             ScrollableTabRow(
                 selectedTabIndex = days.indexOf(selectedDay),
-                edgePadding = 16.dp,
                 containerColor = Color.White,
-                contentColor = Color(0xFF00695C),
-                indicator = { tabPositions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        Modifier.tabIndicatorOffset(tabPositions[days.indexOf(selectedDay)]),
-                        color = Color(0xFF00695C)
-                    )
-                }
+                contentColor = Color(0xFF009688),
+                edgePadding = 16.dp
             ) {
                 days.forEach { day ->
                     Tab(
                         selected = selectedDay == day,
                         onClick = { selectedDay = day },
-                        text = { Text(day, fontSize = 13.sp) }
+                        text = { Text(day) }
                     )
                 }
             }
 
-            // 2. Timetable Content
             if (isLoading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color(0xFF00695C))
+                    CircularProgressIndicator(color = Color(0xFF009688))
                 }
-            } else if (dayRoutine == null || dayRoutine?.slots?.isEmpty() == true) {
+            } else if (!isPublished) {
+                // Show this if Admin hasn't clicked "Publish" yet
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.NotificationsOff, null, Modifier.size(64.dp), Color.LightGray)
-                        Text("No schedule uploaded for $selectedDay", color = Color.Gray)
-                        Text("Check with your Class Incharge", fontSize = 12.sp, color = Color.LightGray)
-                    }
+                    Text("Timetable is being prepared by Admin. Please check back later.",
+                        color = Color.Gray, textAlign = TextAlign.Center)
                 }
             } else {
-                val timings = listOf(
-                    "08:30 - 09:15", "09:15 - 10:00", "10:00 - 10:45",
-                    "10:45 - 11:15", // Break
-                    "11:15 - 12:00", "12:00 - 12:45", "12:45 - 01:30"
-                )
+                // Determine which slots to show based on the data found
+                val isEvening = timetableData.any { it.timeSlot.contains("02:00") || it.timeSlot.contains("03:00") }
+                val currentSlots = if (isEvening) eveningSlots else morningSlots
 
-                LazyColumn(contentPadding = PaddingValues(16.dp)) {
-                    item {
-                        Text(
-                            "Last Updated: ${dayRoutine?.lastUpdatedBy ?: "Unknown"}",
-                            fontSize = 10.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                    }
+                if (timetableData.none { it.day == selectedDay }) {
+                    EmptyTimetableUI(selectedDay)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(currentSlots) { slotTime ->
+                            val lecture = timetableData.find {
+                                it.day == selectedDay && it.timeSlot.trim().equals(slotTime.trim(), true)
+                            }
 
-                    // We still loop through indices to keep the periods in order (1st, 2nd, etc)
-                    items(7) { index ->
-                        val periodNumber = index + 1
-                        val slotKey = "Period_$periodNumber"
-                        val lecture = dayRoutine?.slots?.get(slotKey)
-
-                        if (index == 3) {
-                            // If it's a break, you can still show the teacher's custom break time
-                            BreakCard(lecture?.timeRange ?: "10:45 - 11:15")
-                        } else {
-                            // --- CRITICAL LOGIC CHANGE ---
-                            // Only show the card if the subject is NOT empty
-                            if (lecture != null && !lecture.subject.isNullOrBlank()) {
-                                val displayNum = if (index > 3) index else periodNumber
-                                // No longer passing a separate 'time' string, it's inside 'lecture'
-                            StudentPeriodCard(
-                                number = displayNum,
-                                lecture = lecture
-                            )
-                                Spacer(modifier = Modifier.height(10.dp))
+                            if (slotTime.contains("Break", ignoreCase = true)) {
+                                StudentBreakCard(slotTime)
+                            } else {
+                                StudentLectureCard(slotTime, lecture)
+                            }
                         }
-                            // If the subject is empty (deleted by teacher),
-                            // the code does nothing here, effectively hiding the card.
-                        }
-
                     }
                 }
             }
@@ -1387,39 +1435,48 @@ fun StudentTimetableScreen(studentClass: String, onBack: () -> Unit) {
 }
 
 @Composable
-fun StudentPeriodCard(number: Int, lecture: LectureSlot?) {
+fun StudentLectureCard(time: String, lecture: TimetableSlot?) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(2.dp)
+        colors = CardDefaults.cardColors(
+            containerColor = if (lecture == null) Color(0xFFF5F5F5) else Color.White
+        ),
+        elevation = CardDefaults.cardElevation(if (lecture == null) 0.dp else 2.dp),
+        border = if (lecture == null) null else BorderStroke(1.dp, Color(0xFF009688).copy(0.1f))
     ) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(50.dp)) {
-                Text("${number}${getOrdinal(number)}", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color(0xFF00695C))
-                Text("Period", fontSize = 9.sp, color = Color.Gray)
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Time Section
+            Column(modifier = Modifier.width(100.dp)) {
+                Text(time.split(" to ").firstOrNull() ?: "", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(time.split(" to ").lastOrNull() ?: "", fontSize = 12.sp, color = Color.Gray)
             }
 
+            // Divider
             Box(Modifier
                 .width(1.dp)
-                .height(35.dp)
-                .background(Color.LightGray.copy(0.5f)))
+                .height(40.dp)
+                .background(Color.LightGray))
             Spacer(Modifier.width(16.dp))
 
+            // Subject Section
             Column {
-                // DYNAMIC TIME: This now shows the time edited by the teacher
-                Text(
-                    text = lecture?.timeRange ?: "TBA",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF00695C)
-                )
-                Text(
-                    text = lecture?.subject?.ifEmpty { "Free Period" } ?: "Free Period",
-                    fontWeight = FontWeight.Bold, fontSize = 16.sp
-                )
-                if (!lecture?.teacherName.isNullOrEmpty()) {
-                    Text(text = "Teacher: ${lecture?.teacherName}", fontSize = 12.sp, color = Color.Gray)
+                if (lecture != null) {
+                    val isFree = lecture.teacherId == "FREE_SLOT"
+                    Text(
+                        text = lecture.subjectName,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp,
+                        color = if (isFree) Color(0xFF009688) else Color.Black
+                    )
+                    if (!isFree) {
+                        Text(text = "Prof. ${lecture.teacherName}", fontSize = 13.sp, color = Color.Gray)
+                    }
+                } else {
+                    Text("No Lecture", fontWeight = FontWeight.Medium, color = Color.LightGray)
                 }
             }
         }
@@ -1427,14 +1484,32 @@ fun StudentPeriodCard(number: Int, lecture: LectureSlot?) {
 }
 
 @Composable
-fun BreakCard(time: String) {
-    Surface(
-        color = Color(0xFFFFF9C4),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth()
+fun StudentBreakCard(time: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2F1)),
+        shape = RoundedCornerShape(12.dp)
     ) {
-        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.Center) {
-            Text("☕ TEA BREAK ($time)", fontWeight = FontWeight.Bold, color = Color(0xFFFBC02D), fontSize = 13.sp)
+        Row(
+            Modifier
+                .padding(12.dp)
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Restaurant, null, tint = Color(0xFF009688))
+            Spacer(Modifier.width(8.dp))
+            Text("BREAK ($time)", fontWeight = FontWeight.Bold, color = Color(0xFF00695C))
+        }
+    }
+}
+
+@Composable
+fun EmptyTimetableUI(day: String) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Default.EventNote, null, Modifier.size(64.dp), Color.LightGray)
+            Text("Relax! No lectures on $day", fontWeight = FontWeight.Bold, color = Color.Gray)
         }
     }
 }

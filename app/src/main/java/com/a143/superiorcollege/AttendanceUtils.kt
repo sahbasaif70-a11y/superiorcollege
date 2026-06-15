@@ -12,6 +12,7 @@ import com.google.firebase.firestore.firestore
 fun globalSaveAttendance(
     context: Context,
     className: String,
+    subLevel: String,
     records: List<AttendanceRecord>,
     date: String,
     onComplete: (Boolean) -> Unit = {}
@@ -42,6 +43,10 @@ fun globalSaveAttendance(
 
         val summaryUpdate = mutableMapOf<String, Any>(
             "studentName" to record.studentName,
+            "className" to className,
+            "subLevel" to subLevel,
+            "status" to record.status,
+            "date" to date,
             "rollNumber" to record.rollNumber,
             "totalPresent" to FieldValue.increment(isPresentInc),
             "totalAbsent" to FieldValue.increment(isAbsentInc),

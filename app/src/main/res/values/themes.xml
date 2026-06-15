@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.SuperiorCollege" parent="Theme.AppCompat.Light.NoActionBar" >
+        <!-- Primary color (Action Bar) -->
+        <item name="colorPrimary">#009587</item>
+        <!-- Primary Dark (Status bar) -->
+        <item name="colorPrimaryDark">#009688</item>
+        <!-- Accent color -->
+        <item name="colorSecondary">#03DAC5</item>
+    </style>
+    <style name="Theme.OnboardingJetpackCompose" parent="android:Theme.Material.Light.NoActionBar"/>
+
+</resources>

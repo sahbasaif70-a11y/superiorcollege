@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -37,20 +38,42 @@ class Splashscreen : AppCompatActivity() {
            // OnboardingPreferences.setOnboardingCompleted(this@Splashscreen)
             // 2. Check if onboarding is completed
             // .first() grabs the current true/false value immediately
-            kotlinx.coroutines.delay(2000)
-            val isCompleted = OnboardingPreferences.isOnboardingCompleted(this@Splashscreen).first()
+            kotlinx.coroutines.delay(3000)
+            val auth = FirebaseAuth.getInstance()
+            val currentUser = auth.currentUser
 
-            // 3. Decide where to go
-            if (isCompleted) {
-                // If done, {
-                    // User has already done onboarding -> Go to Login Screen
-                startActivity(Intent(this@Splashscreen, SignInActivity::class.java))
-            } else {
-                // If NOT done, go to Onboarding
-                startActivity(Intent(this@Splashscreen, OnboardingActivity::class.java))
+            // Check if this specific session has already seen the Info Screen
+            // We use a separate preference key for "InfoSeen"
+            val hasSeenInfo = OnboardingPreferences.isInfoScreenSeen(this@Splashscreen).first()
+
+            val intent = when {
+                // LOGIC 1: Registered User
+                currentUser != null -> {
+                    if (hasSeenInfo) {
+                        // Already seen Info -> Go to Dashboard
+                        Intent(this@Splashscreen, DashboardActivity::class.java)
+                    } else {
+                        // Logged in but first time after login -> Show Info
+                        Intent(this@Splashscreen, CollegeInfoActivity::class.java)
+                    }
+                }
+                // LOGIC 2: Onboarding check for brand new installs
+                !OnboardingPreferences.isOnboardingCompleted(this@Splashscreen).first() -> {
+                    Intent(this@Splashscreen, OnboardingActivity::class.java)
+                }
+                // LOGIC 3: Guest / Not Logged In
+                else -> {
+                    // Guest users always go to Info screen first if they haven't seen it
+                    if (hasSeenInfo) {
+                        Intent(this@Splashscreen, SignInActivity::class.java)
+                    } else {
+                        Intent(this@Splashscreen, CollegeInfoActivity::class.java)
+                    }
+                }
             }
-
-            // 4. Close Splash
+            // Clear backstack so Back button doesn't return to Splash
+            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            startActivity(intent)
             finish()
         }
     }

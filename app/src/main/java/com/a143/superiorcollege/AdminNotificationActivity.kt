@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -91,24 +93,39 @@ fun AdminNotificationScreen(onBack: () -> Unit) {
         }
     }
     // ----------------------------
-
+    var isSending by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
 
     // Selection States
     var selectedShift by remember { mutableStateOf("All Shifts") }
     var selectedTarget by remember { mutableStateOf("Students") }
-    var selectedSection by remember { mutableStateOf("All Sections") }
     var selectedPriority by remember { mutableStateOf(NotificationPriority.MEDIUM) }
 
     val shifts = listOf("All Shifts", "Morning (Inter/BSc)", "Evening (BS)")
     val targets = listOf("Students", "Teachers", "Parents", "All")
 
-    val notificationHistory = remember {
-        mutableStateListOf(
-            NotificationLog("1", "Emergency: Campus Closed", "Heavy rain alert.", "All Shifts", "All", "08:00 AM", NotificationPriority.VERY_HIGH),
-            NotificationLog("2", "Fee Deadline", "Please clear dues.", "All Shifts", "Parents", "10:30 AM", NotificationPriority.MEDIUM)
-        )
+    val notificationHistory = remember { mutableStateListOf<NotificationLog>() }
+    // Real-time Fetch History
+    LaunchedEffect(Unit) {
+        db.collection("notifications")
+            .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, _ ->
+                notificationHistory.clear()
+                snapshot?.documents?.forEach { doc ->
+                    val priorityStr = doc.getString("priority") ?: "MEDIUM"
+                    val log = NotificationLog(
+                        id = doc.id,
+                        title = doc.getString("title") ?: "",
+                        message = doc.getString("message") ?: "",
+                        shift = doc.getString("shift") ?: "All",
+                        target = doc.getString("target") ?: "All",
+                        timestamp = doc.getTimestamp("timestamp")?.toDate()?.toString() ?: "N/A",
+                        priority = NotificationPriority.valueOf(priorityStr)
+                    )
+                    notificationHistory.add(log)
+                }
+            }
     }
 
     Scaffold(
@@ -194,13 +211,8 @@ fun AdminNotificationScreen(onBack: () -> Unit) {
                         }
                     }
 
-                    // Priority Selector
-                    Text("Select Priority Level", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        PriorityOption("Very High", Color.Red, selectedPriority == NotificationPriority.VERY_HIGH) { selectedPriority = NotificationPriority.VERY_HIGH }
-                        PriorityOption("High", Color(0xFFFF9800), selectedPriority == NotificationPriority.HIGH) { selectedPriority = NotificationPriority.HIGH }
-                        PriorityOption("Medium", Color(0xFF4CAF50), selectedPriority == NotificationPriority.MEDIUM) { selectedPriority = NotificationPriority.MEDIUM }
-                    }
+
+
 
                     Button(
                         onClick = {
@@ -210,7 +222,7 @@ fun AdminNotificationScreen(onBack: () -> Unit) {
                                     System.currentTimeMillis().toString(),
                                     title, message, selectedShift, selectedTarget, "Just Now", selectedPriority
                                 ))
-
+                                isSending = true
                                 // 2. Firebase Cloud Update
                                 val notificationData = hashMapOf(
                                     "title" to title,
@@ -231,6 +243,7 @@ fun AdminNotificationScreen(onBack: () -> Unit) {
                                         // Reset fields
                                         title = ""
                                         message = ""
+                                        isSending = false
                                         // Optional: Add a success message
                                         Toast.makeText(context, "Broadcast sent successfully!", Toast.LENGTH_SHORT).show()
                             }
@@ -239,12 +252,13 @@ fun AdminNotificationScreen(onBack: () -> Unit) {
                                     }
                             }
                         },
+                        enabled = !isSending,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047F79))
                     ) {
                         Icon(Icons.Default.Send, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Send Notification")
+                        Text("Send Notification to $selectedTarget")
                     }
                 }
             }

@@ -38,17 +38,37 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import coil.compose.AsyncImage // You will need to add the Coil dependency
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.isEmpty
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.google.firebase.firestore.AggregateSource
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.Grade
+import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.FactCheck // Correct import for FactCheck
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.foundation.layout.Box
 
 
+enum class BentoSize {
+    SMALL,  // 2 columns wide, 110dp high
+    WIDE,   // 4 columns wide, 110dp high
+    LARGE,  // 4 columns wide, 160dp high
+    TALL    // 2 columns wide, 232dp high (spans two rows)
+}
 // --- DATA MODEL: Admin Dashboard Item ---
 data class AdminDashboardItem(
     val title: String,
-    val subtitle: String,
-    val icon: Int,
-    val backgroundColor: Color,
+    val icon: ImageVector, // Changed to ImageVector for modern look
+    val color: Color,
+    val size: BentoSize = BentoSize.SMALL,
     val onClick: () -> Unit
 )
 
@@ -79,118 +99,119 @@ fun AdminDashboardScreen() {
         )
     }
 
-    // Fetch Metrics based on Selected Shift
-    androidx.compose.runtime.LaunchedEffect(selectedShiftTab) {
+    // Inside AdminDashboardScreen Composable
+    DisposableEffect(selectedShiftTab) {
         val currentShift = shiftOptions[selectedShiftTab]
-        // 1. Student Count Query
         // 1. Student Count Query (Updated for Real-time Metadata)
-        if (currentShift == "All") {
-            // Fetch the global count from the metadata document
-            val statsListener = db.collection("metadata").document("dashboard_stats")
-                .addSnapshotListener { snapshot, _ ->
-                    if (snapshot != null && snapshot.exists()) {
-                        studentCount = (snapshot.getLong("studentCount") ?: 0).toString()
-                    }
-                }
+        // Base query for students
+        val studentQuery = if (currentShift == "All") {
+            db.collection("users").whereEqualTo("userType", "Student")
         } else {
-            // For specific shifts, we still query the collection
-
-            // Real-time listener for specific shift
-            val shiftListener = db.collection("users")
+            db.collection("users")
                 .whereEqualTo("userType", "Student")
                 .whereEqualTo("shift", currentShift)
-                .addSnapshotListener { snapshot, _ ->
-                    if (snapshot != null) {
-                        studentCount = snapshot.size().toString()
-                    }
-                }
+        }
+
+        // 1. Fetch Student Count using Server-Side Aggregation (Cheaper & More Accurate)
+        studentQuery.count().get(AggregateSource.SERVER).addOnSuccessListener { snapshot ->
+            studentCount = snapshot.count.toString()
+        }.addOnFailureListener {
+            studentCount = "0"
+        }
+
+        val facultyQuery = when (currentShift) {
+            "All" -> {
+                db.collection("users").whereEqualTo("userType", "Teacher")
+            }
+            "Morning" -> {
+                // Includes Teachers assigned to 'Morning' AND those assigned to 'Both'
+                db.collection("users")
+                    .whereEqualTo("userType", "Teacher")
+                    .whereIn("shift", listOf("Morning", "Both"))
+            }
+            else -> { // Evening
+                // Includes Teachers assigned to 'Evening' AND those assigned to 'Both'
+                db.collection("users")
+                    .whereEqualTo("userType", "Teacher")
+                    .whereIn("shift", listOf("Evening", "Both"))
+            }
+        }
+        val facultyListener = facultyQuery.addSnapshotListener { snapshot, _ ->
+            facultyCount = snapshot?.size()?.toString() ?: "0"
         }
 
 
-        // 2. Faculty Count Query
-        val facultyListener = db.collection("users")
-            .whereEqualTo("userType", "Teacher")
-            .let { query ->
-                if (currentShift == "All") query else query.whereEqualTo("shift", currentShift)
-            }
-            .addSnapshotListener { snapshot, _ ->
-                if (snapshot != null) facultyCount = snapshot.size().toString()
-            }
+        // 3. Class/Program Count Logic (Fetching from your Academic Catalog)
+        val classQuery = when (currentShift) {
+            "All" -> db.collection("academic_catalog")
+            else -> db.collection("academic_catalog").whereEqualTo("shift", currentShift)
+        }
+        val classListener = classQuery.addSnapshotListener { snapshot, _ ->
+            // Counts how many distinct programs are defined for this shift
+            classCount = snapshot?.size()?.toString() ?: "0"
+        }
 
-        // 3. Classes Count Query
-        val classListener = db.collection("classes")
-            .let { query ->
-                if (currentShift == "All") query else query.whereEqualTo("shift", currentShift)
-            }
-            .addSnapshotListener { snapshot, _ ->
-                if (snapshot != null) classCount = snapshot.size().toString()
-            }
+        onDispose {
+            facultyListener.remove()
+            classListener.remove()
+        }
     }
 
 
-    // Define Menu Items
     val adminMenuItems = listOf(
-
         AdminDashboardItem(
             "User Management",
-            "Students & Staff",
-            R.drawable.ic_launcher_foreground,
-            Color(0xFFE57373)
+            Icons.Default.People, Color(0xFFE57373),
+            size = BentoSize.WIDE // Hero Card
         ) {
-            // Navigate to User Management
-            val intent = Intent(context, UserManagementActivity::class.java)
-            context.startActivity(intent)
+            context.startActivity(Intent(context, UserManagementActivity::class.java))
         },
-        AdminDashboardItem(
-            "Attendance",
-            "View & Export",
-            R.drawable.ic_launcher_foreground,
-            Color(0xFF81C784)
-        ) {
-            // Navigate to Attendance Module
+        AdminDashboardItem("Attendance",   Icons.AutoMirrored.Filled.FactCheck, Color(0xFF81C784), size = BentoSize.SMALL) {
+
+        // Navigate to Attendance Module
             val intent = Intent(context, AdminAttendanceActivity::class.java)
             context.startActivity(intent)
         },
         AdminDashboardItem(
             "Results",
-            "Publish & Edit",
-            R.drawable.ic_launcher_foreground,
-            Color(0xFF64B5F6)
+            Icons.Default.Grade, Color(0xFF64B5F6),
+            size = BentoSize.SMALL
         ) {
             val intent = Intent(context, AdminResultActivity::class.java)
             context.startActivity(intent)
         },
+
+        // Inside AdminDashboard.kt -> AdminDashboardScreen -> adminMenuItems list
         AdminDashboardItem(
-            "Notifications",
-            "Send Alerts",
-            R.drawable.ic_launcher_foreground,
-            Color(0xFFFFB74D),
-        ){
-            val intent = Intent(context, AdminNotificationActivity::class.java)
+            "Timetable",
+            Icons.Default.CalendarMonth, Color(0xFF047F79),
+            size = BentoSize.WIDE // Wide divider card
+        )  {
+            val intent = Intent(context, AdminTimetableActivity::class.java)
             context.startActivity(intent)
         },
 
+
         AdminDashboardItem(
-            "Faculty",
-            "Manage Teachers",
-            R.drawable.ic_launcher_foreground,
-            Color(0xFF9575CD)
-        ) {
+            "Workload",
+            Icons.Default.Work, Color(0xFF9575CD),
+            size = BentoSize.SMALL
+        )  {
             val intent = Intent(context, AdminFacultyActivity::class.java)
             context.startActivity(intent)
         },
         AdminDashboardItem(
             "Reports",
-            "Generate Data",
-            R.drawable.ic_launcher_foreground,
-            Color(0xFF4DB6AC)
-        ) {
+            Icons.Default.Notifications, Color(0xFFFFB74D),
+            size = BentoSize.SMALL
+        ){
             val intent = Intent(context, AdminReportActivity::class.java)
             context.startActivity(intent)
-        }
+        },
 
     )
-
+    // --- WRAP EVERYTHING IN A BOX ---
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -228,9 +249,9 @@ fun AdminDashboardScreen() {
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            MetricCard("Students", studentCount, Modifier.weight(1f))
+            MetricCard("Student", studentCount, Modifier.weight(1f))
             MetricCard("Faculty", facultyCount, Modifier.weight(1f))
-            MetricCard("Classes", classCount, Modifier.weight(1f))
+            MetricCard("Program", classCount, Modifier.weight(1f))
         }
 
 
@@ -242,20 +263,57 @@ fun AdminDashboardScreen() {
             modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 10.dp)
         )
 
-        // 4. Grid Layout
+        // Inside AdminDashboardScreen, replace your LazyVerticalGrid with this:
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            columns = GridCells.Fixed(4),
+            modifier = Modifier.weight(1f), // Adjust height or use a nested scroll logic
+            contentPadding = PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(adminMenuItems) { item ->
-                AdminDashboardCard(item = item)
+            items(
+                items = adminMenuItems,
+                span = { item ->
+                    val spanCount = when (item.size) {
+                        BentoSize.LARGE, BentoSize.WIDE -> 4 // Full width
+                        BentoSize.SMALL -> 2 // Half width
+                        else -> 2 // Default to 2 columns
+                    }
+                    GridItemSpan(spanCount)
+                }
+            ) { item ->
+                AdminBentoCard(item)
             }
+        }
+    }
+        // --- THE FLOATING BUTTON (Now aligned correctly inside the parent Box) ---
+
+        FloatingActionButton(
+            onClick = {
+                // Replace with your actual Notification Activity class
+                val intent = Intent(context, AdminNotificationActivity::class.java)
+                context.startActivity(intent)
+            },
+            containerColor = Color(0xFF047F79), // Superior Green
+            contentColor = Color.White,
+            shape = CircleShape,
+            modifier = Modifier
+                .align(Alignment.BottomEnd) // THIS WILL NOW WORK
+                .padding(24.dp)
+                .size(56.dp)
+        )
+        {
+            Icon(
+                imageVector = Icons.Default.NotificationsActive,
+                contentDescription = "Open Notifications"
+            )
         }
     }
 
 }
+
+
+
 
 // --- HELPER COMPONENTS ---
 
@@ -399,50 +457,93 @@ fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) {
 
 
 @Composable
-fun AdminDashboardCard(item: AdminDashboardItem) {
+fun AdminBentoCard(item: AdminDashboardItem) {
+    val isFullWidth = item.size == BentoSize.LARGE || item.size == BentoSize.WIDE
+
     Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = item.backgroundColor),
         modifier = Modifier
             .fillMaxWidth()
-            .height(150.dp)
-            .clickable { item.onClick() }
+            .height(
+                when (item.size) {
+                    BentoSize.LARGE -> 160.dp
+                    BentoSize.TALL -> 232.dp
+                    else -> 115.dp // Increased slightly from 110 for better fit
+                }
+            )
+            .clickable { item.onClick() },
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isFullWidth) item.color.copy(alpha = 0.08f) else Color.White
+        ),
+        border = if (!isFullWidth) BorderStroke(1.dp, Color(0xFFEEEEEE)) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isFullWidth) 0.dp else 1.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = item.icon),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Decorative background circle for Large cards
+            if (isFullWidth) {
+                Box(
+                    modifier = Modifier
+                        .size(140.dp)
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 40.dp, y = 40.dp)
+                        .background(item.color.copy(alpha = 0.1f), CircleShape)
                 )
             }
 
-            Column {
-                Text(
-                    text = item.title,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                )
-                Text(
-                    text = item.subtitle,
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 12.sp
-                )
+            if (isFullWidth) {
+                // Horizontal Layout for WIDE/LARGE
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BentoIconBox(item.icon, item.color)
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column {
+                        Text(item.title, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Color.Black)
+                         }
+                }
+            } else {
+                // Vertical Layout for SMALL/TALL
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    BentoIconBox(item.icon, item.color)
+                    Column {
+                        Text(
+                            item.title,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp, // Slightly smaller font
+                            color = Color.Black,
+                            lineHeight = 18.sp
+                        )
+
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+fun BentoIconBox(icon: ImageVector, color: Color) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .background(color.copy(alpha = 0.15f), RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(24.dp)
+        )
     }
 }
 @Composable

@@ -2,6 +2,7 @@ package com.a143.superiorcollege
 
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,10 +13,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.forEach
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -45,9 +50,12 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.isEmpty
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.google.firebase.Firebase
@@ -62,26 +70,25 @@ import com.google.firebase.storage.storage
 data class StudentMidResult(
     val studentName: String = "",
     val rollNumber: String = "",
-    val totalObtained: Int = 0,
     val totalMarks: Int = 0,
-    val percentage: Float = 0.0f,
     val status: String = "Pending",
-    val marks: List<SubjectMark> = emptyList(),
+    val marks: List<MarkEntry> = emptyList(),// Must match the array in Firestore
     val finalResultUrl: String = "" // Add this for the Cloudinary PDF link
-
-
 ){
-    // Helper functions to calculate totals dynamically if top-level fields are 0
-    fun displayObtained(): Int = if (totalObtained > 0) totalObtained else marks.sumOf { it.obtainedMarks }
-    fun displayTotal(): Int = if (totalMarks > 0) totalMarks else marks.sumOf { it.totalMarks }
-}
+    // FIX: Explicit toIntOrNull() resolves Overload Resolution Ambiguity
+    val totalObtained: Int get() = marks.sumOf { it.obtainedMarks.toIntOrNull() ?: 0 }
+    val totalMax: Int get() = marks.sumOf { it.totalMarks.toIntOrNull() ?: 0 }
 
-data class SubjectMark(
-    val subjectName: String = "",
-    val obtainedMarks: Int = 0,
-    val totalMarks: Int = 0,
-    val grade: String = "" // Admin logic calculates this (A, B, C)
+    val percentage: Float get() = if (totalMax > 0) (totalObtained.toFloat() / totalMax.toFloat()) * 100 else 0f
+}
+data class MarkEntry(
+    val subject: String = "",
+    val subjectName: String = "0",
+    val obtainedMarks: String = "0",
+    val totalMarks: String = ""
 )
+
+
 data class ResultDashboardItem(
     val title: String,
     val description: String, // Added this field to match your UI usage
@@ -107,15 +114,22 @@ data class StudentGradeRecord(
         else -> 0.0
     }
 }
+// Data models aligned with Teacher and Admin Modules
 data class ExamResult(
     val studentName: String = "",
     val rollNumber: String = "",
-    val marks: List<SubjectMark> = emptyList(),
-    val finalResultUrl: String = "",  // Usually calculated on the fly, but check if admin sends it
-    val status: String = "Pending",  // Added to track state
-
-    val totalMarks: Int = 0
+    val finalResultUrl: String = "",
+    val marks: List<SubjectMark> = emptyList()
 )
+
+// Data Models matching the Teacher/Admin Logic
+data class SubjectMark(
+    val subject: String = "",        // Matches "subject" key from Teacher Module
+    val obtainedMarks: String = "0", // Stored as String
+    val totalMarks: String = "0"     // Stored as String
+)
+
+
 
 
 class AdminResultActivity : ComponentActivity() {
@@ -128,19 +142,23 @@ class AdminResultActivity : ComponentActivity() {
                 NavHost(navController = navController, startDestination = "result_dashboard") {composable("result_dashboard") {
                     ResultDashboardScreen(navController, onBackClick = { finish() })
                 }
-                    composable("structure_management") {
-                        StructureManagementScreen(navController)
+                    composable("Admin-result") {
+                        AdminResultScreen(navController)
                     }
                     // FIXED ROUTE: Matches "submitted_marks_list/$selectedProgram"
                     composable(
-                        route = "submitted_marks_list/{program}",
-                        arguments = listOf(navArgument("program") { type = NavType.StringType })
+                        route = "submitted_marks_list/{program}/{subLevel}",
+                        arguments = listOf(
+                            navArgument("program") { type = NavType.StringType },
+                            navArgument("subLevel") { type = NavType.StringType }
+                        )
                     ) { backStackEntry ->
                         val program = backStackEntry.arguments?.getString("program") ?: ""
+                        val subLevel = backStackEntry.arguments?.getString("subLevel") ?: ""
                         SubmittedMarksListScreen(
                             navController = navController,
                             program = program,
-                            semester = ""
+                            subLevel = subLevel,
                         )
                     }
 
@@ -160,8 +178,8 @@ class AdminResultActivity : ComponentActivity() {
 fun ResultDashboardScreen(navController: NavController, onBackClick: () -> Unit) {
     val dashboardItems = listOf(
         ResultDashboardItem("View & Upload", "View Mids & Upload Finals", Icons.Default.AccountTree, Color(0xFF29B6F6)),
-        ResultDashboardItem("Publication", "Publish results to Portals", Icons.Default.LockClock, Color(0xFFFFA726)),
-        )
+        ResultDashboardItem("Publication", "Publish results to Portals", Icons.Default.LockClock, Color(0xFFFFA726))
+    )
 
     Scaffold(
         topBar = {
@@ -190,9 +208,9 @@ fun ResultDashboardScreen(navController: NavController, onBackClick: () -> Unit)
             items(dashboardItems) { item ->
                 ResultDashboardCard(item = item, onClick = {
                     when (item.title) {
-                        "View & Upload" -> navController.navigate("structure_management")
+                        "View & Upload" -> navController.navigate("Admin-result")
                          "Publication" -> navController.navigate("result_publication")
-                         else -> Toast.makeText(navController.context, "${item.title} Clicked", Toast.LENGTH_SHORT).show()
+                        else -> Toast.makeText(navController.context, "${item.title} Clicked", Toast.LENGTH_SHORT).show()
                     }
                 })
             }
@@ -203,7 +221,7 @@ fun ResultDashboardScreen(navController: NavController, onBackClick: () -> Unit)
 // --- SCREEN 2: Structure Management (CORRECTED LOGIC) ---
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StructureManagementScreen(navController: NavController) {
+fun AdminResultScreen(navController: NavController) {
     val context = LocalContext.current
     val storage = com.google.firebase.Firebase.storage
     val db = com.google.firebase.Firebase.firestore
@@ -214,8 +232,7 @@ fun StructureManagementScreen(navController: NavController) {
     val morningPrograms =
         listOf("FSc Pre-Medical", "FSc Pre-Engineering", "ICS", "FA", "BSc", "FA-IT", "ADS")
     val eveningPrograms = listOf("BS Psychology", "BBA", "BS IT", "BS English", "BS Zoology")
-    val annualYears = listOf("1st Year", "2nd Year")
-    val semesterYears = listOf("1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th")
+    var selectedSubLevel by remember { mutableStateOf("") } // Task 2: Sub-level state
 
     // --- State Management ---
     var academicYear by remember { mutableStateOf("2025") }
@@ -223,11 +240,24 @@ fun StructureManagementScreen(navController: NavController) {
     var selectedProgram by remember { mutableStateOf("") }
     var selectedYearOrSemester by remember { mutableStateOf("") }
     var studentQuery by remember { mutableStateOf("") } // For searching student
-
+    // Dynamic sections based on shift
+    val sections = remember(selectedShift) {
+        if (selectedShift.contains("Evening")) {
+            listOf("Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8")
+        } else {
+            listOf("1st Year", "2nd Year")
+        }
+    }
+    var selectedSection by remember { mutableStateOf(sections.first()) }
+     // Sync section when shift changes
+    LaunchedEffect(selectedShift) {
+        if (!sections.contains(selectedSection)) {
+            selectedSection = sections.first()
+        }
+    }
     // --- Dynamic lists based on shift selection ---
     val currentPrograms =
         if (selectedShift.contains("Morning")) morningPrograms else eveningPrograms
-    val currentYearSystem = if (selectedShift.contains("Morning")) annualYears else semesterYears
 
     LaunchedEffect(selectedShift) {
         selectedProgram = ""
@@ -275,26 +305,34 @@ fun StructureManagementScreen(navController: NavController) {
                 options = currentPrograms,
                 selectedText = selectedProgram
             ) { selectedProgram = it }
-            /* StatelessFilterDropdown(
-                label = if (selectedShift.contains("Morning")) "Year" else "Semester",
-                options = currentYearSystem,
-                selectedText = selectedYearOrSemester,
-                onOptionSelected = { selectedYearOrSemester = it }
-                )
-            */
 
-            Spacer(modifier = Modifier.height(24.dp))
+
+            // 3. Sub-Level Selection (Task 2: Dynamic Year/Semester)
+            if (selectedProgram.isNotEmpty()) {
+                val subLevels =  if (selectedShift.contains("Evening")) {
+                    listOf("Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8")
+                } else {
+                    listOf("1st Year", "2nd Year")
+                }
+                Text(if (selectedShift.contains("Morning"))  "Select Year" else "Select Semester", style = MaterialTheme.typography.titleSmall)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(subLevels) { level ->
+                        FilterChip(
+                            selected = selectedSubLevel == level,
+                            onClick = { selectedSubLevel = level },
+                            label = { Text(level) }
+                        )
+                    }
+                }
+            }
             Button(
                 onClick = {
                     if (selectedProgram.isNotEmpty() ) {
                         // Navigate to the list screen with the selected parameters
-                        navController.navigate("submitted_marks_list/$selectedProgram")
+                        navController.navigate("submitted_marks_list/$selectedProgram/$selectedSubLevel")
                     } else {
-                        Toast.makeText(
-                            context,
-                            "Please select Program and Semester",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        val errorMsg = if (selectedShift.contains("Morning")) "Select Program and Year" else "Select Program and Semester"
+                        Toast.makeText(context, errorMsg, Toast.LENGTH_SHORT).show()
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -303,7 +341,7 @@ fun StructureManagementScreen(navController: NavController) {
             ) {
                 // --- REVISED Section 3: View MidTerm Results ---
                 Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFFF0F8F8))
-                Spacer(Modifier.width(8.dp))
+
                 Text(
                     "View Mid-Term Results",
                     style = MaterialTheme.typography.titleMedium,
@@ -396,7 +434,58 @@ fun StructureManagementScreen(navController: NavController) {
     }
 }
 
+private fun linkFinalResultToStudent(
+    context: android.content.Context,
+    db: com.google.firebase.firestore.FirebaseFirestore,
+    resultUrl: String, // Changed from Uri to String
+    rollNumber: String,
+    onComplete: (Boolean) -> Unit
+) {
+    // 1. First, find the Student UID using the Roll Number
+    db.collection("users")
+        .whereEqualTo("rollNumber", rollNumber)
+        .whereEqualTo("userType", "Student")
+        .get()
+        .addOnSuccessListener { querySnapshot ->
+            if (querySnapshot.isEmpty) {
+                Toast.makeText(context, "No student found with Roll: $rollNumber", Toast.LENGTH_LONG).show()
+                onComplete(false)
+                return@addOnSuccessListener
+            }
 
+            val studentDoc = querySnapshot.documents.first()
+            val studentUid = studentDoc.id
+            val studentName = studentDoc.getString("name") ?: "Student"
+
+
+            val batch = db.batch()
+
+            // 3. Update User Profile (For Student Dashboard Button)
+            val userRef = db.collection("users").document(studentUid)
+            batch.update(userRef, "finalResultUrl", resultUrl)
+
+            // 4. Update final_results Collection (For Parent Dashboard List)
+            val resultRef = db.collection("final_results").document(studentUid)
+            batch.set(resultRef, mapOf(
+                "studentName" to studentName,
+                "rollNumber" to rollNumber,
+                "finalResultUrl" to resultUrl,
+                "status" to "Announced",
+                "timestamp" to com.google.firebase.Timestamp.now()
+            ), SetOptions.merge())
+
+            batch.commit().addOnSuccessListener {
+                Toast.makeText(context, "Result linked to $studentName", Toast.LENGTH_SHORT).show()
+                onComplete(true)
+            }.addOnFailureListener {
+                onComplete(false)
+            }
+        }
+        .addOnFailureListener {
+            Toast.makeText(context, "Search failed", Toast.LENGTH_SHORT).show()
+            onComplete(false)
+        }
+}
 
 
 // Screen 3: Submitted Marks List(NEW)
@@ -405,18 +494,19 @@ fun StructureManagementScreen(navController: NavController) {
 fun SubmittedMarksListScreen(
     navController: NavController,
     program: String,
-    semester: String
+    subLevel: String
 ) {
     val db = Firebase.firestore
     val results = remember { mutableStateListOf<StudentMidResult>() }
     var isLoading by remember { mutableStateOf(true) }
 
     // Fetch data from Firebase
-    LaunchedEffect(Unit) {
+    LaunchedEffect(program, subLevel) {
+        isLoading = true
         // Path: mid_term_results -> BS IT -> Semester 1 -> Documents
         db.collection("mid_term_results")
             .document(program)
-            .collection("records")
+            .collection(subLevel) // FIXED: Changed from "records" to the actual section name
             .get()
             .addOnSuccessListener { snapshot ->
                 results.clear()
@@ -424,9 +514,16 @@ fun SubmittedMarksListScreen(
                 results.addAll(fetched)
                 isLoading = false
             }
-            .addOnFailureListener {
+            .addOnFailureListener { e->
                 isLoading = false
+                Log.e("FirestoreError", "Error: ${e.message}")
             }
+    }
+    // UI Logic to show message if list is empty
+    if (!isLoading && results.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No results found for $program - $subLevel")
+        }
     }
 
     Scaffold(
@@ -435,7 +532,7 @@ fun SubmittedMarksListScreen(
                 title = {
                     Column {
                         Text("Mid-Term Results", style = MaterialTheme.typography.titleMedium)
-                        Text("$program ", style = MaterialTheme.typography.bodySmall)
+                        Text("$program - $subLevel", style = MaterialTheme.typography.bodySmall)
                     }
                 },
                 navigationIcon = {
@@ -457,8 +554,26 @@ fun SubmittedMarksListScreen(
             if (isLoading) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color(0xFF047F79))
             } else if (results.isEmpty()) {
-                Text("No results submitted yet for this selection.",
-                    modifier = Modifier.align(Alignment.Center), color = Color.Gray)
+                // --- TASK 1 FIX: Show message instead of blank screen ---
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        Icons.Default.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = Color.Gray)
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = "Marks are not yet submitted by the teacher for $program - $subLevel.",
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.Gray
+                    )
+                }
             } else {
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
@@ -480,99 +595,85 @@ private fun StudentResultCard(result: StudentMidResult) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(8.dp)
+            .padding(vertical = 4.dp)
             .clickable { expanded = !expanded },
         shape = RoundedCornerShape(12.dp),
         elevation = CardDefaults.cardElevation(2.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Header Row: Name, Roll No, Status
+            // Header: Name and Roll No
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(result.studentName, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text("Roll No: ${result.rollNumber}", color = Color.Gray, fontSize = 14.sp)
                 }
-                val statusColor = if (result.status == "Pass") Color(0xFF4CAF50) else Color(0xFFF44336)
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(statusColor.copy(alpha = 0.1f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(result.status, color = statusColor, fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(statusColor.copy(alpha = 0.1f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
             }
 
-            Divider(modifier = Modifier.padding(vertical = 12.dp))
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), thickness = 0.5.dp)
 
             // Marks Table Header
-            // Marks Table Header (Finished)
             Row(modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                .padding(bottom = 4.dp)) {
                 Text("Subject", modifier = Modifier.weight(2f), fontWeight = FontWeight.Bold, color = Color.Gray, fontSize = 12.sp)
-                Text("Obtained", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, color = Color.Gray, fontSize = 12.sp)
-                Text("Total", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, color = Color.Gray, fontSize = 12.sp)
+                Text("Obtained", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = Color.Gray, fontSize = 12.sp)
+                Text("Total", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End, color = Color.Gray, fontSize = 12.sp)
             }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), thickness = 0.5.dp)
-
-            // Marks List
+            // Loop through marks list
             result.marks.forEach { mark ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(mark.subjectName, modifier = Modifier.weight(2f), fontSize = 14.sp)
-                    Text("${mark.obtainedMarks}", modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("${mark.totalMarks}", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                    // Use 'mark.subject' to match the teacher's upload key
+                    Text(mark.subject, modifier = Modifier.weight(2f), fontSize = 14.sp)
+                    Text(mark.obtainedMarks, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(mark.totalMarks, modifier = Modifier.weight(1f), textAlign = TextAlign.End, fontSize = 14.sp)
                 }
             }
-
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-            // Footer Row: Total and Percentage
+            // Footer: Calculation Logic
+            // FIX: Explicit toIntOrNull() call resolves the Overload Resolution Ambiguity
+            val totalObtained = result.marks.sumOf { it.obtainedMarks.toIntOrNull() ?: 0 }
+            val totalPossible = result.marks.sumOf { it.totalMarks.toIntOrNull() ?: 0 }
+
+            val percentage = if (totalPossible > 0) {
+                (totalObtained.toFloat() / totalPossible.toFloat()) * 100
+            } else 0f
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Calculate totals dynamically from the marks list
-                val totalObtained = result.marks.sumOf { it.obtainedMarks }
-                val totalPossible = result.marks.sumOf { it.totalMarks }
-
-                // Calculate percentage
-                val percentage = if (totalPossible > 0) {
-                    (totalObtained.toFloat() / totalPossible.toFloat()) * 100
-                } else 0f
                 Column {
                     Text(
                         text = "Total: $totalObtained / $totalPossible",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontSize = 15.sp,
+                        color = Color(0xFF047F79)
                     )
-                    Text(
-                        text = "Aggregate Score",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.Gray
-                    )
+                    Text("Aggregate Score", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
                 }
 
-                Text(
-                    text = "${"%.1f".format(percentage)}%",
-                    color = if (percentage >= 40f) Color(0xFF2E7D32) else Color.Red,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 18.sp
-                )
+                // Percentage Badge
+                Surface(
+                    color = (if (percentage >= 40f) Color(0xFFE8F5E9) else Color(0xFFFFEBEE)),
+                    shape = RoundedCornerShape(8.dp)
+                ){
+                    Text(
+                        text = "${"%.1f".format(percentage)}%",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        color = if (percentage >= 40f) Color(0xFF2E7D32) else Color.Red,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 16.sp
+                    )
+                }
             }
         }
     }
@@ -641,6 +742,25 @@ fun ResultPublicationScreen(navController: NavController) {
     var selectedProgram by remember { mutableStateOf("") }
     var isPublishing by remember { mutableStateOf(false) }
 
+    // Logic for Sub-Levels (The fix for your Year/Semester issue)
+    val subLevels = if (selectedShift == "Morning") {
+        listOf("1st Year", "2nd Year")
+    } else {
+        listOf(
+            "Sem 1",
+            "Sem 2",
+            "Sem 3",
+            "Sem 4",
+            "Sem 5",
+            "Sem 6",
+            "Sem 7",
+            "Sem 8"
+        )
+    }
+
+    val currentPrograms = if (selectedShift == "Morning") morningPrograms else eveningPrograms
+
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -659,13 +779,16 @@ fun ResultPublicationScreen(navController: NavController) {
             )
         }
     ) { padding ->
-        LazyColumn(
+        // FIX: Use Column with verticalScroll instead of nested LazyColumns
+        Column(
             modifier = Modifier
                 .padding(padding)
-                .padding(16.dp),
+                .padding(16.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
+
                 Text(
                     "Result Visibility Control",
                     style = MaterialTheme.typography.headlineSmall,
@@ -678,18 +801,64 @@ fun ResultPublicationScreen(navController: NavController) {
                     color = Color.Gray,
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
-                HorizontalDivider()
+                // 1. Shift Selection
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Morning", "Evening").forEach { shift ->
+                        FilterChip(
+                            selected = selectedShift == shift,
+                            onClick = {
+                                selectedShift = shift
+                                selectedProgram = "" // Reset program on shift change
+                            },
+                            label = { Text(shift) }
+                        )
+                    }
+                }
+                // 2. Program Selection
+                Text(
+                    "Select Program",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(vertical = 8.dp)
+                ) {
+                    items(currentPrograms) { prog ->
+                        FilterChip(
+                            selected = selectedProgram == prog,
+                            onClick = { selectedProgram = prog },
+                            label = { Text(prog) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+            // 3. Sub-Level List (Toggles)
+            if (selectedProgram.isNotEmpty()) {
+                Text(
+                    "Publishing for $selectedProgram",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+
+                // List the toggles for each Year or Semester
+                subLevels.forEach { level ->
+                    PublicationToggleCard(program = selectedProgram, subLevel = level)
+                }
+            } else {
+                Box(modifier = Modifier
+                    .fillMaxWidth()
+                    .height(200.dp), contentAlignment = Alignment.Center) {
+                    Text("Please select a program to see years/semesters", color = Color.Gray)
+                }
             }
-            items(allPrograms) { program ->
-                PublicationToggleCard(program = program)
-            }
+
         }
-
-
-        Spacer(Modifier.height(16.dp))
-
     }
 }
+
 // --- TOP LEVEL FUNCTIONS ---
 
 // --- Add this data class at the top level (outside any function) ---
@@ -704,65 +873,56 @@ data class ParentExamResult(
     val status: String = "Result Declared"
 )
 
-fun syncResultsToParentPortal(db: com.google.firebase.firestore.FirebaseFirestore, program: String) {
-    db.collection("users")
-        .whereEqualTo("className", program)
+fun syncResultsToParentPortal(db: com.google.firebase.firestore.FirebaseFirestore, program: String, subLevel: String) {
+    db.collection("mid_term_results")
+        .document(program)
+        .collection(subLevel)
         .get()
-        .addOnSuccessListener { students ->
-            for (studentDoc in students.documents) {
-                val studentId = studentDoc.id
-                db.collection("submitted_marks").document(studentId).get()
-                    .addOnSuccessListener { marksDoc ->
-                        if (marksDoc.exists()) {
-                            val marksList = marksDoc.get("marks") as? List<Map<String, Any>> ?: emptyList()
-                            val totalObtained = marksDoc.getLong("totalObtained")?.toInt() ?: 0
-                            val totalMax = marksDoc.getLong("totalMarks")?.toInt() ?: 0
-                            val percent = if (totalMax > 0) (totalObtained.toFloat() / totalMax * 100).toDouble() else 0.0
+        .addOnSuccessListener { snapshot ->
+            for (doc in snapshot.documents) {
+                val marksList = doc.get("marks") as? List<Map<String, Any>> ?: emptyList()
 
-                            val parentResult = ParentExamResult(
-                                marks = marksList,
-                                studentName = marksDoc.getString("studentName") ?: "",
-                                rollNumber = marksDoc.getString("rollNumber") ?: "",
-                                totalMarks = totalMax,
-                                obtainedMarks = totalObtained,
-                                percentage = percent,
-                                grade = when {
-                                    percent >= 80 -> "A+"
-                                    percent >= 70 -> "A"
-                                    percent >= 60 -> "B"
-                                    percent >= 50 -> "C"
-                                    percent >= 40 -> "D"
-                                    else -> "F"
-                                }
-                            )
+                // FIX: Use toIntOrNull() because Teacher module saves marks as Strings
+                val totalObtained = marksList.sumOf { (it["obtainedMarks"]?.toString())?.toIntOrNull() ?: 0 }
+                val totalMax = marksList.sumOf { (it["totalMarks"]?.toString())?.toIntOrNull() ?: 0 }
+                val percent = if (totalMax > 0) (totalObtained.toFloat() / totalMax * 100).toDouble() else 0.0
 
-                            // Save to nested path: mid_term_results -> records -> marks -> {studentId}
-                            db.collection("mid_term_results")
-                                .document("records")
-                                .collection("marks")
-                                .document(studentId)
-                                .set(parentResult)
-                        }
-                    }
+
+                // Update the same document with calculated totals so Parent/Student don't have to calculate on the fly
+                db.collection("mid_term_results")
+                    .document(program)
+                    .collection(subLevel)
+                    .document(doc.id)
+                    .update(mapOf(
+                        "totalObtained" to totalObtained,
+                        "totalMax" to totalMax,
+                        "percentage" to percent,
+                        "status" to "Result Declared"
+                    ))
             }
         }
 }
 
 
+
 @Composable
-fun PublicationToggleCard(program: String) {
+fun PublicationToggleCard(program: String, subLevel: String) {
     val db = Firebase.firestore
     var isPublished by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     val context = LocalContext.current
+    // Unique key for this specific combination: e.g., "publish_ICS_1st Year"
+    val settingKey = "publish_${program}_${subLevel}"
+
 // Sync with Firestore state on load
-    LaunchedEffect(program) {
+    LaunchedEffect(program, subLevel) {
+        isLoading = true
         db.collection("metadata").document("result_settings")
             .get()
             .addOnSuccessListener { snapshot ->
                 if (snapshot.exists()) {
                     // Check if the field "publish_BS IT" etc exists
-                    isPublished = snapshot.getBoolean("publish_$program") ?: false
+                    isPublished = snapshot.getBoolean(settingKey) ?: false
                 }
                 isLoading = false
             }
@@ -781,13 +941,14 @@ fun PublicationToggleCard(program: String) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                Text(text = subLevel, fontWeight = FontWeight.Bold)
                 Text(
-                    text = program,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isPublished) Color(0xFF2E7D32) else Color.Black
+                    text = if (isPublished) "Status: Visible to Students & Parents" else "Status: Hidden",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isPublished) Color(0xFF2E7D32) else Color.Gray
                 )
                 Text(
-                    text = "Status: ${if (isPublished) "Live on Portal" else "Hidden"}",
+                    text = " ${ if (isPublished) "Live on Portal" else "Publish to Portal"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isPublished) Color(0xFF2E7D32) else Color.Gray
                 )
@@ -803,13 +964,11 @@ fun PublicationToggleCard(program: String) {
                         // Update the global flag in Firestore
                         // We use program here because that is the name of the parameter passed to this function
                         db.collection("metadata").document("result_settings")
-                            .set(
-                                mapOf("publish_$program" to checked),
-                                com.google.firebase.firestore.SetOptions.merge()
-                            ).addOnSuccessListener {
+                            .set(mapOf(settingKey to checked), SetOptions.merge())
+                            .addOnSuccessListener {
                                 // 2. If turned ON, sync data to Parent Portal automatically
                                 if (checked) {
-                                    syncResultsToParentPortal(db, program)
+                                    syncResultsToParentPortal(db, program, subLevel)
                                 }
                             }
                             .addOnFailureListener {
@@ -827,6 +986,10 @@ fun PublicationToggleCard(program: String) {
         }
     }
 }
+
+
+
+
 
 
 

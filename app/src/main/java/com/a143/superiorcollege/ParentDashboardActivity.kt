@@ -44,7 +44,13 @@ import androidx.compose.ui.text.TextStyle
 import kotlin.io.path.exists
 import kotlin.text.uppercase
 import android.net.Uri
+import android.util.Log
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import com.google.firebase.messaging.FirebaseMessaging
 
 class ParentDashboardActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,7 +75,9 @@ fun ParentDashboardScreen() {
     var childName by remember { mutableStateOf("...") }
     var childId by remember { mutableStateOf("") }
     var childClass by remember { mutableStateOf("") }
-    var feeStatus by remember { mutableStateOf("...") }
+    var subLevel by remember { mutableStateOf("") }
+
+
 
     LaunchedEffect(currentUser?.uid) {
         currentUser?.uid?.let { uid ->
@@ -78,12 +86,36 @@ fun ParentDashboardScreen() {
                 // Mapping from your screenshot:
                 childName = doc.getString("linkedChildName") ?: "Student"
                 childClass = doc.getString("className") ?: ""
-                feeStatus = doc.getString("feeStatus") ?: "Pending"
+                subLevel = doc.getString("subLevel") ?: ""
                 // IMPORTANT: Your screenshot does not show a 'childId' field.
                 // If the Parent doc doesn't have the Child's UID, the attendance fetch will fail.
                 // Ensure you have a field named "childId" in this document in Firestore.
                 childId = doc.getString("childId") ?: ""
             }
+        }
+    }
+    // --- ADD THIS FOR NOTIFICATIONS ---
+    LaunchedEffect(childClass) {
+        if (childClass.isNotEmpty()) {
+            // 1. Subscribe to the global 'parents' topic
+            FirebaseMessaging.getInstance().subscribeToTopic("parents")
+            FirebaseMessaging.getInstance().subscribeToTopic("all")
+
+                .addOnCompleteListener { task ->
+                    if (task.isSuccessful) {
+                        Log.d("FCM_SUB", "Subscribed to global parents topic")
+                    }
+                }
+
+            // 2. Subscribe to the specific class topic (e.g., "bs_it")
+            // We format the string to be FCM compatible (lowercase, no spaces)
+            val classTopic = childClass.lowercase().replace(" ", "_")
+            FirebaseMessaging.getInstance().subscribeToTopic(classTopic)
+                .addOnCompleteListener { task ->
+                    if (task.isSuccessful) {
+                        Log.d("FCM_SUB", "Subscribed to class topic: $classTopic")
+                    }
+                }
         }
     }
 
@@ -102,6 +134,22 @@ fun ParentDashboardScreen() {
                 childId = childId,
                 childName = childName,
                 studentClass = childClass,
+                subLevel = subLevel,
+                onBack = { currentScreen = "Dashboard" }
+            )
+        }
+       "Contact College" -> {
+        ParentContactScreen(
+            parentName = parentName,
+            childName = childName,
+            onBack = { currentScreen = "Dashboard" }
+        )
+    }
+        // ... existing when (currentScreen) branches
+        "Notifications" -> {
+            ParentNotificationScreen(
+                childClass = childClass,
+                subLevel = subLevel,
                 onBack = { currentScreen = "Dashboard" }
             )
         }
@@ -118,7 +166,7 @@ fun ParentDashboardScreen() {
                         .height(180.dp)
                         .background(
                             brush = Brush.verticalGradient(
-                                colors = listOf(Color(0xFFE65100), Color(0xFFFF9800))
+                                colors = listOf(Color(0xFF1C7269), Color(0xFF60B0A9))
                             ),
                             shape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
                         )
@@ -154,8 +202,8 @@ fun ParentDashboardScreen() {
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text("Student: $childName", fontWeight = FontWeight.Bold)
-                            Text("Fee Status: $feeStatus", color = if (feeStatus == "Paid") Color.Green else Color.Red, fontSize = 12.sp)
-                        }
+                            Text("SubLevel: $subLevel", color = Color.Gray, fontSize = 12.sp)
+                             }
                     }
                 }
 
@@ -163,7 +211,7 @@ fun ParentDashboardScreen() {
                 val parentModules = listOf(
                     ParentModule("Attendance", Icons.Default.DateRange, Color(0xFF4CAF50)),
                     ParentModule("Exam Report", Icons.Default.BarChart, Color(0xFF2196F3)),
-                    ParentModule("Fee History", Icons.Default.Payments, Color(0xFFFFC107)),
+                    ParentModule("Notifications", Icons.Default.NotificationsActive, Color(0xFFFF9800)), // Added
                     ParentModule("Contact College", Icons.Default.SupportAgent, Color(0xFF9C27B0))
                 )
 
@@ -178,6 +226,8 @@ fun ParentDashboardScreen() {
                             when (module.title) {
                                 "Attendance" -> currentScreen = "Attendance"
                                 "Exam Report" -> currentScreen = "Exam Report"
+                                "Contact College" -> currentScreen = "Contact College"
+                                "Notifications" -> currentScreen = "Notifications"
                             }
                         }
                     }
@@ -260,7 +310,6 @@ fun ParentAttendanceScreen(childId: String, childClass: String, childName: Strin
                 title = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Attendance Analytics", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-                        Text(childName, fontSize = 20.sp, color = Color.Blue, fontWeight = FontWeight.ExtraBold)
                     }
                 },
                 navigationIcon = {
@@ -347,7 +396,7 @@ fun HeroAttendanceCard(record: ParentMonthlyRecord, month: String, months: List<
         Surface(
             modifier = Modifier.fillMaxSize(),
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF1A1C1E) // Dark Modern Slate
+            color = Color(0xFF009688) // Dark Modern Slate
         ) {
             Row(
                 modifier = Modifier.padding(24.dp),
@@ -560,6 +609,7 @@ fun ParentExamReportScreen(
     childId: String,
     childName: String,
     studentClass: String,
+    subLevel: String,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -576,7 +626,7 @@ fun ParentExamReportScreen(
     // Logic to open PDF
 
 
-    LaunchedEffect(selectedTab, childId, studentClass) {
+    LaunchedEffect(selectedTab, childId, studentClass,subLevel) {
         if (childId.isEmpty() || studentClass.isBlank()) return@LaunchedEffect
         isLoading = true
 
@@ -584,7 +634,7 @@ fun ParentExamReportScreen(
         // 1. STRICT LOGIC: Check if Admin has published results for this specific class
         db.collection("metadata").document("result_settings")
             .addSnapshotListener { settingsSnapshot, _ ->
-                val publishKey = "publish_$studentClass"
+                val publishKey = "publish_${studentClass}_$subLevel"
                 val published = settingsSnapshot?.getBoolean(publishKey) ?: false
                 isPublished = published
 
@@ -592,31 +642,72 @@ fun ParentExamReportScreen(
                 if (isPublished) {
                     // 2. PATH LOGIC: Switch between Mid and Final collections
                     val collectionName =
-                        if (selectedTab == 0) "mid_term_results" else "final_results"
-
-                    // The path must match: root/ClassName/records/studentId
-                    db.collection(collectionName)
-                        .document(studentClass)
-                        .collection("records")
-                        .document(childId)
-                        .addSnapshotListener { snapshot, error ->
-                            if (snapshot != null && snapshot.exists()) {
-                                try {
-                                    resultData = snapshot.toObject(ExamResult::class.java)
-                                } catch (e: Exception) {
-                                    resultData = null
+                        if (selectedTab == 0) {
+                            // The path must match: root/ClassName/records/studentId
+                            db.collection("mid_term_results")
+                                .document(studentClass)
+                                .collection(subLevel)
+                                .document(childId)
+                                .addSnapshotListener { snapshot, error ->
+                                    if (snapshot != null && snapshot.exists()) {
+                                        // Manual mapping to ensure keys like "subject" match Teacher Module
+                                        val rawMarks =
+                                            snapshot.get("marks") as? List<Map<String, Any>>
+                                                ?: emptyList()
+                                        val parsedMarks = rawMarks.map { map ->
+                                            SubjectMark(
+                                                subject = map["subject"] as? String ?: "Unknown",
+                                                obtainedMarks = map["obtainedMarks"]?.toString()
+                                                    ?: "0",
+                                                totalMarks = map["totalMarks"]?.toString() ?: "0"
+                                            )
+                                        }
+                                        resultData = ExamResult(
+                                            studentName = snapshot.getString("studentName")
+                                                ?: childName,
+                                            rollNumber = snapshot.getString("rollNumber") ?: "",
+                                            marks = parsedMarks
+                                        )
+                                    } else {
+                                        resultData = null
+                                    }
+                                    isLoading = false
                                 }
-                            } else {
-                                resultData = null
-                            }
-                            isLoading = false
+                        } else {
+                            db.collection("final-results")
+                                .document(childId) // Direct document access by Student UID
+                                .addSnapshotListener { snapshot, error ->
+                                    if (snapshot != null && snapshot.exists()) {
+                                        resultData = snapshot.toObject(ExamResult::class.java)
+                                    } else {
+                                        // Fallback: Check if the URL is stored in the user's profile
+                                        db.collection("users").document(childId).get()
+                                            .addOnSuccessListener { userDoc ->
+                                                val url = userDoc.getString("finalResultUrl") ?: ""
+                                                if (url.isNotEmpty()) {
+                                                    resultData = ExamResult(
+                                                        studentName = userDoc.getString("name")
+                                                            ?: "",
+                                                        finalResultUrl = url
+                                                    )
+                                                } else {
+                                                    resultData = null
+                                                }
+                                                isLoading = false
+                                            }
+                                            .addOnFailureListener { isLoading = false }
+                                    }
+                                }
+
                         }
-                } else {
+                }
+                else{
                     resultData = null
                     isLoading = false
                 }
             }
     }
+
 
     Scaffold(
         containerColor = Color(0xFFF4F7FD),
@@ -712,10 +803,13 @@ fun ParentExamReportScreen(
                         // 2. Logic: If Final Result Tab AND PDF exists, show Download Button
                         // STRICT LOGIC: ONLY show MidTerm Card/Rows if selectedTab is 0
                         if (selectedTab == 0) {
-                            val totalObtained = data.marks.sumOf { it.obtainedMarks }
-                            val totalPossible = data.marks.sumOf { it.totalMarks }
-                            val percentage =
-                                if (totalPossible > 0) (totalObtained * 100 / totalPossible) else 0
+                            // FIX: Safe conversion to Int resolves Overload Resolution Ambiguity
+                            val totalObtained = data.marks.sumOf { it.obtainedMarks.toIntOrNull() ?: 0 }
+                            val totalPossible = data.marks.sumOf { it.totalMarks.toIntOrNull() ?: 0 }
+
+                            val percentage = if (totalPossible > 0) {
+                                (totalObtained * 100 / totalPossible)
+                            } else 0
 
                             // FIX: Place the ResultHeaderCard directly here (not inside another Row/Card)
                             ResultHeaderCard(
@@ -829,6 +923,11 @@ fun ResultHeaderCard(obtained: Int, total: Int, percent: Int) {
 
 @Composable
 fun SubjectResultRow(mark: SubjectMark) {
+    // Convert to numeric for comparison logic
+    val ob = mark.obtainedMarks.toIntOrNull() ?: 0
+    val tot = mark.totalMarks.toIntOrNull() ?: 0
+    val isPass = if (tot > 0) (ob.toFloat() / tot.toFloat() >= 0.4f) else false
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -842,15 +941,305 @@ fun SubjectResultRow(mark: SubjectMark) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(mark.subjectName, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(mark.subject, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text("Total: ${mark.totalMarks}", fontSize = 11.sp, color = Color.Gray)
             }
             Text(
                 text = "${mark.obtainedMarks}",
-                color = if (mark.obtainedMarks >= (mark.totalMarks * 0.4)) Color(0xFF2E7D32) else Color.Red,
+                color = if (isPass) Color(0xFF2E7D32) else Color.Red,
                 fontWeight = FontWeight.Black,
                 fontSize = 18.sp
             )
         }
     }
 }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ParentContactScreen(parentName: String, childName: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val db = FirebaseFirestore.getInstance()
+
+    var subject by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var isSending by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Contact Administration") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // 1. QUICK CONTACT CARDS
+            Text("Quick Connect", fontWeight = FontWeight.Bold, color = Color.Gray)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ContactActionCard(
+                    icon = Icons.Default.Call,
+                    label = "Call Us",
+                    color = Color(0xFF4CAF50),
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        // FIX: Logic changed to trigger Phone Dialer
+                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:+923014568310"))
+                        context.startActivity(intent)
+                    }
+                )
+
+                ContactActionCard(
+                    icon = Icons.Default.Email,
+                    label = "Email",
+                    color = Color(0xFF2196F3),
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_SENDTO).apply {
+                            data = Uri.parse("mailto:sahbasaif70@gmail.com")
+                            putExtra(Intent.EXTRA_SUBJECT, "Query from $parentName (Parent of $childName)")
+                        }
+                        context.startActivity(intent)
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+
+            // 2. QUERY FORM
+            Text("Send a Message", fontWeight = FontWeight.Bold, color = Color.Gray)
+
+            OutlinedTextField(
+                value = subject,
+                onValueChange = { subject = it },
+                label = { Text("Subject") },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = message,
+                onValueChange = { message = it },
+                label = { Text("Your Message/Complaint") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(150.dp),
+                maxLines = 5
+            )
+
+            Button(
+                onClick = {
+                    // Wrap the entire logic in a try block
+                    try {
+                        val complaintMessage =
+                            "Contact College\nFrom: $parentName\nStudent: $childName\nSubject: $subject\n\n$message"
+
+                        // 1. Generate WhatsApp URL
+                        val whatsappUrl =
+                            "https://api.whatsapp.com/send?phone=+923014568310&text=" +
+                                    Uri.encode(complaintMessage)
+
+                        // 2. Open WhatsApp via ACTION_VIEW
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            data = Uri.parse(whatsappUrl)
+                        }
+                        context.startActivity(intent)
+
+
+                        // 2. Log in Firebase
+                        val query = mapOf(
+                            "parentName" to parentName,
+                            "childName" to childName,
+                            "subject" to subject,
+                            "message" to message,
+                            "timestamp" to com.google.firebase.Timestamp.now(),
+                            "status" to "Sent via WhatsApp"
+                        )
+                        db.collection("college_queries").add(query)
+                        // Clear fields
+                        subject = "";
+                        message = ""
+
+                    } catch (e: Exception) {
+                Toast.makeText(context, "WhatsApp not installed or error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp),
+        enabled = subject.isNotBlank() && message.isNotBlank(),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE65100))
+        ) {
+        // Changed Icon and Text to reflect WhatsApp
+        Icon(Icons.Default.Send, null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Send WhatsApp Complaint")
+            }
+        }
+    }
+}
+
+@Composable
+fun ContactActionCard(icon: ImageVector, label: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
+    Card(
+        modifier = modifier.clickable { onClick() },
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f)),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.3f))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(icon, null, tint = color)
+            Text(label, color = color, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+    }
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ParentNotificationScreen(childClass: String, subLevel: String, onBack: () -> Unit) {
+    val db = FirebaseFirestore.getInstance()
+    val notifications = remember { mutableStateListOf<NotificationItem>() }
+    var isLoading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(childClass, subLevel) {
+        // Fetches notifications targeting: 1. Everyone (Global), 2. Their specific Class, 3. Their specific Semester/Year
+        db.collection("notifications")
+            .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, _ ->
+                notifications.clear()
+                snapshot?.documents?.forEach { doc ->
+                    val type = doc.getString("type") ?: "Global"
+                    val target = doc.getString("target") ?: ""
+
+                    // Filter Logic: Show if Global OR if Target matches Child's Class or SubLevel
+                    if (target == "Parents" || target == "All" || target == childClass) {
+                        val item = doc.toObject(NotificationItem::class.java)?.copy(id = doc.id)
+                        if (item != null) notifications.add(item)
+                    }
+                }
+                isLoading = false
+            }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("College Notifications", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Box(modifier = Modifier
+            .padding(padding)
+            .fillMaxSize()
+            .background(Color(0xFFF8F9FA))) {
+            if (isLoading) {
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color(0xFF1C7269))
+            } else if (notifications.isEmpty()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(Icons.Default.NotificationsNone, null, modifier = Modifier.size(64.dp), tint = Color.LightGray)
+                    Text("No notifications yet", color = Color.Gray)
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(notifications) { item ->
+                        NotificationCard(item)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NotificationCard(item: NotificationItem) {
+    val timeFormatted = item.timestamp?.let {
+        java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault()).format(it.toDate())
+    } ?: ""
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(2.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            // Priority Indicator
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .padding(top = 6.dp)
+                    .clip(CircleShape)
+                    .background(if (item.priority == "High") Color.Red else Color(0xFF1C7269))
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        text = item.title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = Color.Black,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(text = timeFormatted, fontSize = 10.sp, color = Color.Gray)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = item.message,
+                    fontSize = 14.sp,
+                    color = Color.DarkGray,
+                    lineHeight = 20.sp
+                )
+                if (item.type != "Global") {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        color = Color(0xFF1C7269).copy(alpha = 0.1f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = item.target,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1C7269)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Data Model for Notifications
+data class NotificationItem(
+    val id: String = "",
+    val title: String = "",
+    val message: String = "",
+    val type: String = "Global", // Global, Class, SubLevel
+    val target: String = "",
+    val priority: String = "Normal", // Normal, High
+    val timestamp: com.google.firebase.Timestamp? = null
+)

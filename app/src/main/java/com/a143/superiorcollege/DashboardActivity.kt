@@ -1,9 +1,11 @@
 package com.a143.superiorcollege
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.a143.superiorcollege.ui.theme.SuperiorCollegeTheme
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import androidx.activity.compose.LocalActivity
 
 class DashboardActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,6 +56,16 @@ fun DashboardScreen() {
     val auth = FirebaseAuth.getInstance()
     val db = FirebaseFirestore.getInstance()
     val currentUser = auth.currentUser
+
+    // FIX: Use LocalActivity instead of casting LocalContext
+    val activity = LocalActivity.current
+
+    // --- ADD THIS HERE ---
+    androidx.activity.compose.BackHandler {
+        // This moves the app to the background (like pressing the Home button)
+        // instead of closing/killing the activity.
+        activity?.moveTaskToBack(true)
+    }
 
     var userName by remember { mutableStateOf("") }
     var userRole by remember { mutableStateOf<String?>("") }
@@ -184,12 +197,17 @@ fun UserDashboardContent(name: String, userType: String, auth: FirebaseAuth, con
         )
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF5F5F5))) {
+    Column(modifier = Modifier
+        .fillMaxSize()
+        .background(Color(0xFFF5F5F5))) {
         Box(
-            modifier = Modifier.fillMaxWidth().height(200.dp).background(
-                brush = Brush.verticalGradient(colors = headerColors),
-                shape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
-            )
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .background(
+                    brush = Brush.verticalGradient(colors = headerColors),
+                    shape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
+                )
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 Row(
@@ -201,7 +219,10 @@ fun UserDashboardContent(name: String, userType: String, auth: FirebaseAuth, con
                         Image(
                             painter = painterResource(id = R.drawable.ic_launcher_foreground),
                             contentDescription = null,
-                            modifier = Modifier.size(55.dp).clip(CircleShape).background(Color.White)
+                            modifier = Modifier
+                                .size(55.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
@@ -239,7 +260,10 @@ fun UserDashboardContent(name: String, userType: String, auth: FirebaseAuth, con
 @Composable
 fun DashboardCard(item: DashboardItem) {
     Card(
-        modifier = Modifier.fillMaxWidth().height(120.dp).clickable { item.onClick() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(120.dp)
+            .clickable { item.onClick() },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(4.dp)

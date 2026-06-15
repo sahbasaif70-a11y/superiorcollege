@@ -13,8 +13,9 @@ val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "on
 
 object OnboardingPreferences {
     private val ONBOARDING_COMPLETED_KEY = booleanPreferencesKey("onboarding_completed")
+    private val INFO_SCREEN_SEEN_KEY = booleanPreferencesKey("info_screen_seen")
 
-    // Check if onboarding is done
+    // --- Onboarding Screen Logic ---
     fun isOnboardingCompleted(context: Context): Flow<Boolean> {
         return context.dataStore.data.map { preferences ->
             preferences[ONBOARDING_COMPLETED_KEY] ?: false
@@ -25,6 +26,18 @@ object OnboardingPreferences {
     suspend fun setOnboardingCompleted(context: Context) {
         context.dataStore.edit { preferences ->
             preferences[ONBOARDING_COMPLETED_KEY] = true
+        }
+    }
+    // --- Info Screen Logic (Move them here) ---
+    fun isInfoScreenSeen(context: Context): Flow<Boolean> {
+        return context.dataStore.data.map { preferences ->
+            preferences[INFO_SCREEN_SEEN_KEY] ?: false
+        }
+    }
+
+    suspend fun setInfoScreenSeen(context: Context) {
+        context.dataStore.edit { preferences ->
+            preferences[INFO_SCREEN_SEEN_KEY] = true
         }
     }
 }

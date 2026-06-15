@@ -16,6 +16,7 @@
 local.properties
 # Ignore Firebase configuration (contains API keys)
 app/google-services.json
+app/src/main/assets/service-account.json
 # Optional: If you have a secrets.xml for API keys
 app/src/main/res/values/secrets.xml
 

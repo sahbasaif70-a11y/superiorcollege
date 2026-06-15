@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">superior college</string>
+    <string name="sign_up">Sign Up</string>
+    <string name="welcome_text">Welcome to Superior College App</string>
+    <string name="download_text">Download The App Now</string>
+    <string name="login_text">Login to Get More features!</string>
+    <string name="more_features">Do you want to know more features</string>
+    <string name="enter_your_name"> Your Name</string>
+    <string name="password">Password</string>
+    <string name="your_email">Your Email</string>
+    <string name="email">Your Email</string>
+    <string name="todo">TODO</string>
+    <string name="todo1">TODO</string>
+    <string name="todo2">TODO</string>
+    <string name="todo4">TODO</string>
+    <string name="superior_png">superior college png</string>
+    <string name="sign_in">Login</string>
+    <string name="are_u_new">Are you new?</string>
+    <string name="create_account">Creat An Account</string>
+    <string name="or">or</string>
+    <string name="google_signin">Sign in with Google</string>
+    <string name="google_png">Google Icon Png</string>
+    <string name="forgot_password">Forgot password?</string>
+    <string name="superior_college_logo">superior college logo</string>
+    <string name="splash_slogan">Empowering Minds for the Future</string>
+    <string name="splash_slogan2">Your Smart Campus Companion</string>
+    <string name="screen_title">TODO</string>
+    <string name="title">Title</string>
+    <string name="description">Description</string>
+
+</resources>

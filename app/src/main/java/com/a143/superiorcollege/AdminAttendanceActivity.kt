@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.copy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.size
 import androidx.compose.ui.unit.sp
@@ -60,8 +62,9 @@ data class AttendanceRecord(
     val studentName: String = "",
     val rollNumber: String = "",
     val status: String = "",
-    val semester: String = "",
+    val subLevel: String = "",
     val section: String = "",
+    val shift: String = "", // <--- ADD THIS LINE
     // Add these for the Monthly Summary view
     val totalPresent: Int = 0,
     val totalAbsent: Int = 0,
@@ -98,9 +101,6 @@ class AdminAttendanceActivity : ComponentActivity() {
                             date = date)//semester, section
 
                     }
-                    composable("reports") {
-                        AttendanceReportsScreen(navController)
-                    }
 
                 }
             }
@@ -128,6 +128,9 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
     var selectedReportType by remember { mutableStateOf("Daily") } // Daily or Monthly
     var monthlyMonth by remember { mutableStateOf("January") }
     var selectedDateText by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())) }
+    var selectedSection by remember { mutableStateOf("") }
+    var classShift by remember { mutableStateOf("") }
+    var classSection by remember { mutableStateOf("") }
 
     // --- FACULTY STATES ---
     var selectedFacultyReportType by remember { mutableStateOf("Daily") }
@@ -143,9 +146,22 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
     // Constants
     val shifts = listOf("Morning", "Evening")
     val months = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
-    val morningPrograms = listOf("FSc Pre-Medical", "FSc Pre-Engineering", "ICS", "I.Com", "BSc", "ADS", "FA", "FA-IT")
+    val morningPrograms = listOf("FSc Pre-Medical", "FSc Pre-Engineering", "ICS", "BSc", "ADS", "FA", "FA-IT")
     val eveningPrograms = listOf("BS IT", "BS English", "BS Zoology", "BS Psychology", "BBA")
     val currentPrograms = if (selectedShift == "Morning") morningPrograms else eveningPrograms
+    val sections = remember(classShift) {
+        if (classShift == "Evening") {
+            listOf("Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8")
+        } else {
+            listOf("1st Year", "2nd Year")
+        }
+    }
+    // Auto-reset classSection if it doesn't match the current shift's options
+    LaunchedEffect(classShift) {
+        if (!sections.contains(classSection)) {
+            classSection = sections.first()
+        }
+    }
     // --- DATE PICKER DIALOG ---
     if (showDatePicker) {
         DatePickerDialog(
@@ -178,7 +194,9 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
             )
         }
     ) { paddingValues ->
-        Column(modifier = Modifier.padding(paddingValues).fillMaxSize()) {
+        Column(modifier = Modifier
+            .padding(paddingValues)
+            .fillMaxSize()) {
 
             // 1. TABS
             TabRow(
@@ -196,7 +214,9 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
             }
 
             Column(
-                modifier = Modifier.fillMaxSize().padding(16.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -227,14 +247,30 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                         selectedShift = it
                     }
 
-                    // Program Selection
+                    // 2. Dropdowns for Month and Program Selection
                     StatelessFilterDropdown(
-                        label = "Program/Class",
-                        options = currentPrograms,
-                        selectedText = selectedProgram
-                    ) {
-                        selectedProgram = it
-                    }
+                        label = "Select Program",
+                        options = if (selectedShift == "Morning") morningPrograms else eveningPrograms,
+                        selectedText = selectedProgram,
+                        onOptionSelected = { selectedProgram = it }
+                    )
+
+                    // 3. Dropdown for Sub-Level (Year/Semester)
+                    StatelessFilterDropdown(
+                        label = if (selectedShift == "Morning") "Select Academic Year" else "Select Semester",
+                        options = remember(selectedShift) {
+                            if (selectedShift == "Evening") {
+                                listOf("Sem 1", "Sem 2", "Sem 3", "Sem 4", "Sem 5", "Sem 6", "Sem 7", "Sem 8")
+                            } else {
+                                listOf("1st Year", "2nd Year")
+                            }
+                        },
+                        selectedText = classSection,
+                        onOptionSelected = {
+                            classSection = it
+                            // Ensure classShift stays in sync with selectedShift for other queries
+                            classShift = selectedShift }
+                    )
 
                     if (selectedReportType == "Daily") {
                         OutlinedButton(
@@ -258,8 +294,10 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
 
                     Button(
                         onClick = {
-                            // Trigger the fetching logic based on selectedReportType
-                            // (Use the loop logic for daily data aggregation discussed previously)
+                            if (selectedProgram.isEmpty()) {
+                                Toast.makeText(context, "Please select a program", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
                             isLoading = true
                             attendanceRecords.clear() // Reset UI
                             val db = com.google.firebase.Firebase.firestore
@@ -269,6 +307,8 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                                 db.collection("attendance")
                                     .document(selectedDateText)
                                     .collection(selectedProgram)
+                                    // ADDED: Filter by the section selected in the dropdown
+                                    .whereEqualTo("subLevel", classSection)
                                     .get()
                                     .addOnSuccessListener { snapshot ->
                                         val fetched =
@@ -276,11 +316,7 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                                         attendanceRecords.addAll(fetched)
                                         isLoading = false
                                         if (fetched.isEmpty()) {
-                                            Toast.makeText(
-                                                context,
-                                                "No records for this date",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                                            Toast.makeText(context, "No records for $classSection", Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                     .addOnFailureListener {
@@ -309,14 +345,15 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                                         db.collection("attendance")
                                             .document(dateKey)
                                             .collection(selectedProgram)
+                                            .whereEqualTo("subLevel", classSection)
                                             .get()
                                             .addOnSuccessListener { snapshot ->
                                                 snapshot.documents.forEach { doc ->
                                                     val studentId = doc.id
-                                                    val status = doc.getString("status") ?: ""
-                                                    val name =
-                                                        doc.getString("studentName") ?: "Unknown"
+                                                    // Map fields correctly from Firestore
+                                                    val name = doc.getString("studentName") ?: "Unknown"
                                                     val roll = doc.getString("rollNumber") ?: "-"
+                                                    val status = doc.getString("status") ?: ""
 
                                                     val existingRecord =
                                                         tempMap[studentId] ?: AttendanceRecord(
@@ -379,161 +416,12 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
 
                         if (selectedReportType == "Monthly" && attendanceRecords.isNotEmpty()) {
 
-                            val calendar = java.util.Calendar.getInstance()
-                            val year = calendar.get(java.util.Calendar.YEAR)
-                            val months = listOf(
-                                "January",
-                                "February",
-                                "March",
-                                "April",
-                                "May",
-                                "June",
-                                "July",
-                                "August",
-                                "September",
-                                "October",
-                                "November",
-                                "December"
+                            MonthlyAttendanceTable(
+                                records = attendanceRecords,
+                                selectedMonth = monthlyMonth
                             )
-                            val monthIdx = months.indexOf(monthlyMonth).takeIf { it != -1 } ?: 0
 
-                            calendar.set(year, monthIdx, 1)
-                            val daysInMonth =
-                                calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
-                            // 1. Table Container with Horizontal Scroll
-                            val horizontalScrollState = rememberScrollState()
-                            // FIXED WIDTHS - Must be identical in Header and Body
-                            val nameWidth = 140.dp
-                            val rollWidth = 70.dp
-                            val dayWidth = 45.dp
-                            val totalWidth = 60.dp
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 16.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
-                                elevation = CardDefaults.cardElevation(4.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.horizontalScroll(horizontalScrollState)
-                                ) {
-                                    // --- HEADER ROW (Student Info + 1..31 Dates) ---
-                                    Row(modifier = Modifier.background(Color(0xFF047F79))) {
-                                        TableCell(
-                                            "Student Name",
-                                            width = nameWidth,
-                                            isHeader = true
-                                        )
-                                        TableCell("Roll No", width = rollWidth, isHeader = true)
-                                        // Create columns for 30 days
-                                        for (day in 1..daysInMonth) {
-                                            calendar.set(year, monthIdx, day)
-                                            val dayName = SimpleDateFormat(
-                                                "EEE",
-                                                java.util.Locale.getDefault()
-                                            ).format(calendar.time)
 
-                                            val isSunday =
-                                                calendar.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY
-
-                                            // Unified Column for Date + Day Name
-                                            Box(
-                                                modifier = Modifier.width(dayWidth).background(
-                                                    if (isSunday) Color.Red.copy(alpha = 0.7f) else Color.Transparent
-                                                )
-                                            ) {
-                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-
-                                                    TableCell(
-                                                        text = day.toString(),
-                                                        width = dayWidth,
-                                                        isHeader = true,
-                                                        backgroundColor = if (isSunday) Color.Red.copy(
-                                                            alpha = 0.8f
-                                                        ) else Color.Transparent
-                                                    )
-                                                    TableCell(
-                                                        text = dayName,
-                                                        width = 45.dp,
-                                                        isHeader = true,
-                                                        fontSize = 9.sp,
-                                                        backgroundColor = if (isSunday) Color.Red.copy(
-                                                            alpha = 0.8f
-                                                        ) else Color.Transparent
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        TableCell(
-                                            "Total Present",
-                                            width = 60.dp,
-                                            isHeader = true
-                                        )
-                                    }
-                                    // DATA ROWS
-                                    LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
-                                        items(attendanceRecords) { student ->
-                                            Row(
-                                                modifier = Modifier.border(
-                                                    0.5.dp,
-                                                    Color.LightGray
-                                                )
-                                            ) {
-                                                TableCell(
-                                                    student.studentName,
-                                                    width = nameWidth,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                TableCell(student.rollNumber, width = rollWidth)
-
-                                                // Show attendance for each slot
-                                                // Note: You'll need to store an array of statuses in your DB
-                                                // for this to fill automatically. For now, we show summary logic.
-                                                for (day in 1..daysInMonth) {
-                                                    calendar.set(year, monthIdx, day)
-                                                    val isSunday =
-                                                        calendar.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY
-                                                    // Format day as "01", "02" to match your Firebase keys
-                                                    val dayKey = String.format("%02d", day)
-
-                                                    // Get status from the student's map (Assumes you saved it as "days" map in globalSaveAttendance)
-                                                    // If you haven't implemented the map yet, this defaults to "-"
-                                                    val status = student.statusMap[dayKey] ?: ""
-
-                                                    // Determine what to display and what color to use
-                                                    val (displayText, displayColor) = when {
-                                                        isSunday -> "SUN" to Color.Red
-                                                        status == "PRESENT" -> "P" to Color(
-                                                            0xFF2E7D32
-                                                        ) // Green
-                                                        status == "ABSENT" -> "A" to Color.Red
-                                                        else -> "-" to Color.Gray
-                                                    }
-                                                    // ONLY ONE TableCell per day loop iteration
-                                                    TableCell(
-                                                        text = displayText,
-                                                        width = dayWidth,
-                                                        color = displayColor,
-                                                        fontWeight = if (displayText == "P" || displayText == "A") FontWeight.ExtraBold else FontWeight.Normal,
-                                                        backgroundColor = if (isSunday) Color.Red.copy(
-                                                            alpha = 0.05f
-                                                        ) else Color.Transparent
-                                                    )
-
-                                                }
-                                                TableCell(
-                                                    student.totalPresent.toString(),
-                                                    width = totalWidth,
-                                                    color = Color(0xFF047F79),
-                                                    fontWeight = FontWeight.ExtraBold
-                                                )
-                                            }
-
-                                        }
-                                    }
-                                }
-
-                            }
                         } else {
                             // 2. Show the Daily List
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -608,29 +496,32 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
 
                 } else {
                     // --- FACULTY TAB ---
-                    Text(
-                        "Faculty Reports",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color(0xFF047F79)
-                    )
 
-                    // 1. Report Type
-                    StatelessFilterDropdown(
-                        label = "Report Type",
-                        options = listOf("Daily", "Monthly"),
-                        selectedText = selectedFacultyReportType
-                    ) {
-                        selectedFacultyReportType = it
-                        facultyRecords.clear()
-                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "Faculty Reports",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF047F79)
+                        )
 
-                    // 2. Department Selection
-                    StatelessFilterDropdown(
-                        label = "Department",
-                        options = departments,
-                        selectedText = selectedDept
-                    ) {
-                        selectedDept = it
+                        // 1. Report Type
+                        StatelessFilterDropdown(
+                            label = "Report Type",
+                            options = listOf("Daily", "Monthly"),
+                            selectedText = selectedFacultyReportType
+                        ) {
+                            selectedFacultyReportType = it
+                            facultyRecords.clear()
+                        }
+
+                        // Select Shift instead of Department
+                        StatelessFilterDropdown(
+                            label = "Select Faculty Shift",
+                            options = listOf("Morning", "Evening", "Both"),
+                            selectedText = selectedShift,
+                            onOptionSelected = { selectedShift = it }
+                        )
                     }
 
                     // 3. Date/Month Selection
@@ -652,7 +543,7 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                         }
                     }
 
-                    // 4. Generate Faculty Report Button
+
                     // 4. Generate Faculty Report Button
                     Button(
                         onClick = {
@@ -665,12 +556,23 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                                     .collection("records")
                                     .get()
                                     .addOnSuccessListener { snapshot ->
-                                        val fetched =
-                                            snapshot.toObjects(AttendanceRecord::class.java)
-                                        val filtered =
-                                            if (selectedDept == "All Departments") fetched
-                                            else fetched.filter { it.semester == selectedDept }
-                                        facultyRecords.addAll(filtered)
+                                        // Map documents to objects and manually inject the ID
+                                        val fetched = snapshot.documents.map { doc ->
+                                            doc.toObject(AttendanceRecord::class.java)!!.copy(
+                                                studentId = doc.id,
+                                                // Ensure shift is read even if not in the object mapper
+                                                shift = doc.getString("shift") ?: ""
+                                            )
+                                        }// Logic: Filter by 'shift' field instead of 'subLevel'
+                                        val filtered = if (selectedShift == "Both") {
+                                            fetched
+                                        }
+                                        else{
+                                        // Show teachers specifically in this shift + those in 'Both'
+                                        fetched.filter { it.shift == selectedShift || it.shift == "Both" }
+                                    }
+                                        facultyRecords.clear()
+                                        facultyRecords.addAll(filtered.sortedBy { it.studentName })
                                         isLoading = false
                                     }
                                     .addOnFailureListener { isLoading = false }
@@ -683,8 +585,7 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                                 val tempMap = mutableMapOf<String, AttendanceRecord>()
 
                                 (1..31).forEach { day ->
-                                    val dateKey =
-                                        String.format("%d-%02d-%02d", year, monthIndex, day)
+                                    val dateKey = String.format("%d-%02d-%02d", year, monthIndex, day)
                                     db.collection("faculty_attendance")
                                         .document(dateKey)
                                         .collection("records")
@@ -693,22 +594,26 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                                             if (task.isSuccessful) {
                                                 task.result?.documents?.forEach { doc ->
                                                     val id = doc.id
+                                                    // Map 'name' or 'studentName'
                                                     val name = doc.getString("studentName")
                                                         ?: doc.getString("name") ?: "Faculty"
+                                                    val fShift = doc.getString("shift") ?: "" // Changed from semester to shift
                                                     val status = doc.getString("status") ?: ""
-                                                    val dept = doc.getString("semester") ?: ""
 
-                                                    if (selectedDept == "All Departments" || dept == selectedDept) {
-                                                        val existing =
-                                                            tempMap[id] ?: AttendanceRecord(
-                                                                studentId = id,
-                                                                studentName = name,
-                                                                semester = dept
-                                                            )
-                                                        val updatedMap =
-                                                            existing.statusMap.toMutableMap()
-                                                        updatedMap[String.format("%02d", day)] =
-                                                            status
+                                                    // Logic: Include if matches selected shift or teacher works 'Both'
+                                                    if (selectedShift == "Both" || fShift == selectedShift || fShift == "Both") {
+                                                        val id = doc.id
+                                                        val name = doc.getString("name") ?: name
+                                                        val status = doc.getString("status") ?: ""
+
+                                                        val existing = tempMap[id] ?: AttendanceRecord(
+                                                            studentId = id,
+                                                            studentName = name,
+                                                            shift = fShift // Store shift info
+                                                        )
+                                                        val updatedMap = existing.statusMap.toMutableMap()
+                                                        updatedMap[String.format("%02d", day)] = status
+
                                                         tempMap[id] = existing.copy(
                                                             statusMap = updatedMap,
                                                             totalPresent = updatedMap.values.count { it == "PRESENT" }
@@ -720,14 +625,24 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                                             // Increment outside the document loop
                                             processedDays++
                                             if (processedDays == 31) {
-                                                facultyRecords.addAll(tempMap.values.sortedBy { it.studentName })
+                                                // Filter based on the selected Department/Section
+                                                val finalRecords = if (selectedDept == "All Departments") {
+                                                    tempMap.values.toList()
+                                                } else {
+                                                    tempMap.values.filter { it.subLevel == selectedDept }
+                                                }
+
+                                                facultyRecords.addAll(finalRecords.sortedBy { it.studentName })
                                                 isLoading = false
                                             }
                                         }
                                 }
                             }
 
-                        },                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047F79))
                     ) {
                         Text(if (isLoading) "Loading..." else "Generate Faculty Report")
@@ -766,7 +681,7 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                 .document(date)
                 .collection(program)
                // .whereEqualTo("semester", semester)
-               // .whereEqualTo("section", section)
+                .whereEqualTo("subLevel", section) // Added Section Filter (1st Year / Sem 1 etc)
                 .get()
                 .addOnSuccessListener { snapshot ->
                     attendanceRecords.clear()
@@ -801,6 +716,7 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
                                 context = context,      // Passing the local context
                                 className = program,    // Mapping your local 'program' variable to 'className'
                                 records = attendanceRecords.toList(),
+                                subLevel = section,
                                 date = date
                             ) { success ->
                                 if (success) {
@@ -845,557 +761,6 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
     }
 
 
-    // --- SCREEN 3: Reports & Analytics ---
-    @OptIn(ExperimentalMaterial3Api::class)
-    @Composable
-    fun AttendanceReportsScreen(navController: NavController) {
-        val context = LocalContext.current
-        var selectedReportType by remember { mutableStateOf("Daily") }
-        // Add local state for dropdowns inside this screen
-        var dailyShift by remember { mutableStateOf("") }
-        var monthlyShift by remember { mutableStateOf("") }
-        var monthlyMonth by remember { mutableStateOf("") }
-        var classShift by remember { mutableStateOf("") }
-        var classSection by remember { mutableStateOf("") }
-        var staffShift by remember { mutableStateOf("") }
-        var staffDept by remember { mutableStateOf("") }
-        var staffId by remember { mutableStateOf("") }
-        var selectedProgram by remember { mutableStateOf("") }
-        var selectedDateText by remember { mutableStateOf("Today") }
-        // 1. DEFINE MONTHS HERE SO IT IS ACCESSIBLE EVERYWHERE IN THIS FUNCTION
-        val months = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
-
-        // --- ADD THESE STATES AT THE CARET ---
-        val db = com.google.firebase.Firebase.firestore
-        val attendanceRecords = remember { mutableStateListOf<AttendanceRecord>() }
-        var isLoading by remember { mutableStateOf(false) }
-
-
-
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text("Reports & Export", fontWeight = FontWeight.Bold) },
-                    navigationIcon = {
-                        IconButton(onClick = { navController.popBackStack() })
-                        { Icon(Icons.Default.ArrowBack, "Back") }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xFF047F79),
-                        titleContentColor = Color.White,
-                        navigationIconContentColor = Color.White
-                    )
-                )
-            },
-            bottomBar = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.White)
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        "Export As",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Button(
-                            onClick = {  if (attendanceRecords.isNotEmpty()) {
-                                ExportUtils.exportToPdf( context = context,
-                                    records = attendanceRecords.toList(),
-                                    fileName = "Attendance_${selectedProgram}_$monthlyMonth"
-                                )
-                            } else {
-                                Toast.makeText(context, "No data to export", Toast.LENGTH_SHORT).show()
-                            } },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.Share, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("PDF")
-                        }
-                        Button(
-                            onClick = {  if (attendanceRecords.isNotEmpty()) {
-                                ExportUtils.exportToExcel(  context = context,
-                                    records = attendanceRecords.toList(),
-                                    fileName = "Attendance_${selectedProgram}_$monthlyMonth",
-                                    monthName = monthlyMonth)
-                            } else {
-                                Toast.makeText(context, "No data to export", Toast.LENGTH_SHORT).show()
-                            }
-                                      },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.List, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Excel")
-                        }
-                    }
-                }
-            }
-        ) { paddingValues ->
-            // The Box/LazyColumn must be inside this block to access attendanceRecords
-
-            Column(
-                modifier = Modifier
-                    .padding(paddingValues)
-                    .fillMaxSize()
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            )
-
-            {
-                Text(
-                    "Select Report Type",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        ReportTypeCard(
-                            title = "Monthly Summary",
-                            icon = Icons.Default.List,
-                            isSelected = selectedReportType == "Monthly",
-                            modifier = Modifier.weight(1f)
-                        ) { selectedReportType = "Monthly" }
-
-
-                        ReportTypeCard(
-                            title = "Student-wise",
-                            icon = Icons.Default.Person,
-                            isSelected = selectedReportType == "Student",
-                            modifier = Modifier.weight(1f)
-                        ) { selectedReportType = "Student" }
-                    }
-
-                    // Second Row: Student and Class
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        ReportTypeCard(
-                            title = "Class-wise",
-                            icon = Icons.Default.Home,
-                            isSelected = selectedReportType == "Class",
-                            modifier = Modifier.weight(1f)
-                        ) { selectedReportType = "Class" }
-
-
-                        ReportTypeCard(
-                            title = "Staff Attendance",
-                            icon = Icons.Default.AccountBox,
-                            isSelected = selectedReportType == "Staff",
-                            modifier = Modifier.weight(1f)
-                        ) { selectedReportType = "Staff" }
-
-                    }
-
-
-                    Divider()
-                    Text(
-                        "Filter Data",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    when (selectedReportType) {
-                        "Monthly" -> {
-                            // 1. Define the missing variables for queryYear and monthString
-                            val months = listOf(
-                                "January",
-                                "February",
-                                "March",
-                                "April",
-                                "May",
-                                "June",
-                                "July",
-                                "August",
-                                "September",
-                                "October",
-                                "November",
-                                "December"
-                            )
-                            val monthIndex = months.indexOf(monthlyMonth) + 1
-                            val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-                            // Calculate calendar details for the UI
-                            val calendar = java.util.Calendar.getInstance()
-                            val monthIdxForCalendar =
-                                months.indexOf(monthlyMonth).takeIf { it != -1 } ?: calendar.get(
-                                    java.util.Calendar.MONTH
-                                )
-                            calendar.set(year, monthIdxForCalendar, 1)
-                            val daysInMonth =
-                                calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
-
-                            // Define the programs lists to fix the unresolved reference errors
-                            val morningPrograms = listOf(
-                                "FSc Pre-Medical",
-                                "FSc Pre-Engineering",
-                                "ICS",
-                                "I.Com",
-                                "BSc",
-                                "ADS",
-                                "FA",
-                                "FA-IT"
-                            )
-                            val eveningPrograms =
-                                listOf("BS IT", "BS English", "BS Zoology", "BS Psychology", "BBA")
-
-
-                            // 1. Shift Dropdown
-                            StatelessFilterDropdown(
-                                label = "Select Shift",
-                                options = listOf("Morning", "Evening"),
-                                selectedText = dailyShift,
-                                onOptionSelected = { dailyShift = it }
-                            )
-
-                            // 2. Dropdowns for Month and Program Selection
-                            StatelessFilterDropdown(
-                                label = "Select Program",
-                                options = if (dailyShift == "Morning") morningPrograms else eveningPrograms,
-                                selectedText = selectedProgram,
-                                onOptionSelected = { selectedProgram = it }
-                            )
-
-                            StatelessFilterDropdown(
-                                label = "Select Month",
-                                options = months,
-                                selectedText = monthlyMonth,
-                                onOptionSelected = { monthlyMonth = it }
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-
-// --- START OF MONTHLY TABLE UI ---
-                            // This must be OUTSIDE the 'when' block but INSIDE the main Column
-
-                            if (selectedReportType == "Monthly" && attendanceRecords.isNotEmpty()) {
-
-                                val calendar = java.util.Calendar.getInstance()
-                                val year = calendar.get(java.util.Calendar.YEAR)
-                                val months = listOf(
-                                    "January",
-                                    "February",
-                                    "March",
-                                    "April",
-                                    "May",
-                                    "June",
-                                    "July",
-                                    "August",
-                                    "September",
-                                    "October",
-                                    "November",
-                                    "December"
-                                )
-                                val monthIdx = months.indexOf(monthlyMonth).takeIf { it != -1 } ?: 0
-
-                                calendar.set(year, monthIdx, 1)
-                                val daysInMonth =
-                                    calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
-
-
-                                // 1. Table Container with Horizontal Scroll
-                                val horizontalScrollState = rememberScrollState()
-                                // FIXED WIDTHS - Must be identical in Header and Body
-                                val nameWidth = 140.dp
-                                val rollWidth = 70.dp
-                                val dayWidth = 45.dp
-                                val totalWidth = 60.dp
-
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp, vertical = 16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                                    elevation = CardDefaults.cardElevation(4.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.horizontalScroll(horizontalScrollState)
-                                    ) {
-                                        // --- HEADER ROW (Student Info + 1..31 Dates) ---
-                                        Row(modifier = Modifier.background(Color(0xFF047F79))) {
-                                            TableCell(
-                                                "Student Name",
-                                                width = nameWidth,
-                                                isHeader = true
-                                            )
-                                            TableCell("Roll No", width = rollWidth, isHeader = true)
-                                            // Create columns for 30 days
-                                            for (day in 1..daysInMonth) {
-                                                calendar.set(year, monthIdx, day)
-                                                val dayName = SimpleDateFormat(
-                                                    "EEE",
-                                                    java.util.Locale.getDefault()
-                                                ).format(calendar.time)
-
-                                                val isSunday =
-                                                    calendar.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY
-
-                                                // Unified Column for Date + Day Name
-                                                Box(
-                                                    modifier = Modifier.width(dayWidth).background(
-                                                        if (isSunday) Color.Red.copy(alpha = 0.7f) else Color.Transparent
-                                                    )
-                                                ) {
-                                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-
-                                                        TableCell(
-                                                            text = day.toString(),
-                                                            width = dayWidth,
-                                                            isHeader = true,
-                                                            backgroundColor = if (isSunday) Color.Red.copy(
-                                                                alpha = 0.8f
-                                                            ) else Color.Transparent
-                                                        )
-                                                        TableCell(
-                                                            text = dayName,
-                                                            width = 45.dp,
-                                                            isHeader = true,
-                                                            fontSize = 9.sp,
-                                                            backgroundColor = if (isSunday) Color.Red.copy(
-                                                                alpha = 0.8f
-                                                            ) else Color.Transparent
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            TableCell(
-                                                "Total Present",
-                                                width = 60.dp,
-                                                isHeader = true
-                                            )
-                                        }
-
-                                        // DATA ROWS
-                                        LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
-                                            items(attendanceRecords) { student ->
-                                                Row(
-                                                    modifier = Modifier.border(
-                                                        0.5.dp,
-                                                        Color.LightGray
-                                                    )
-                                                ) {
-                                                    TableCell(
-                                                        student.studentName,
-                                                        width = nameWidth,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                    TableCell(student.rollNumber, width = rollWidth)
-
-
-                                                    // Show attendance for each slot
-                                                    // Note: You'll need to store an array of statuses in your DB
-                                                    // for this to fill automatically. For now, we show summary logic.
-                                                    for (day in 1..daysInMonth) {
-                                                        calendar.set(year, monthIdx, day)
-                                                        val isSunday =
-                                                            calendar.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY
-                                                        // Format day as "01", "02" to match your Firebase keys
-                                                        val dayKey = String.format("%02d", day)
-
-                                                        // Get status from the student's map (Assumes you saved it as "days" map in globalSaveAttendance)
-                                                        // If you haven't implemented the map yet, this defaults to "-"
-                                                        val status = student.statusMap[dayKey] ?: ""
-
-                                                        // Determine what to display and what color to use
-                                                        val (displayText, displayColor) = when {
-                                                            isSunday -> "SUN" to Color.Red
-                                                            status == "PRESENT" -> "P" to Color(
-                                                                0xFF2E7D32
-                                                            ) // Green
-                                                            status == "ABSENT" -> "A" to Color.Red
-                                                            else -> "-" to Color.Gray
-                                                        }
-                                                        // ONLY ONE TableCell per day loop iteration
-                                                        TableCell(
-                                                            text = displayText,
-                                                            width = dayWidth,
-                                                            color = displayColor,
-                                                            fontWeight = if (displayText == "P" || displayText == "A") FontWeight.ExtraBold else FontWeight.Normal,
-                                                            backgroundColor = if (isSunday) Color.Red.copy(
-                                                                alpha = 0.05f
-                                                            ) else Color.Transparent
-                                                        )
-
-                                                    }
-                                                    TableCell(
-                                                        student.totalPresent.toString(),
-                                                        width = totalWidth,
-                                                        color = Color(0xFF047F79),
-                                                        fontWeight = FontWeight.ExtraBold
-                                                    )
-                                                }
-
-                                            }
-                                        }
-                                    }
-
-                                }
-
-                            }
-                        }
-
-
-                        "Class" -> {
-                            Text(
-                                "Select Shift",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.Gray
-                            )
-                            StatelessFilterDropdown(
-                                label = "Select Shift", options = listOf("Morning", "Evening"),
-                                selectedText = classShift, onOptionSelected = { classShift = it }
-                            )
-                            StatelessFilterDropdown(
-                                label = "Select Class/Section",
-                                options = listOf("BS-IT", "FSC-pre-medical", "ICS"),
-                                selectedText = classSection,
-                                onOptionSelected = { classSection = it }
-                            )
-                        }
-
-                        "Staff" -> {
-                            StatelessFilterDropdown(
-                                label = "Shift Timing",
-                                options = listOf("Morning Shift", "Evening Shift"),
-                                selectedText = staffShift,
-                                onOptionSelected = { staffShift = it }
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                StatelessFilterDropdown(
-                                    label = "Department",
-                                    options = listOf("BS IT", "BS Zoology", "BS English"),
-                                    selectedText = staffDept,
-                                    onOptionSelected = { staffDept = it }
-                                )
-                                OutlinedTextField(
-                                    value = staffId,
-                                    onValueChange = { staffId = it },
-                                    label = { Text("Enter Staff ID (Optional)") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    trailingIcon = { Icon(Icons.Default.Search, null) }
-                                )
-                            }
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            isLoading = true
-                            val db = com.google.firebase.Firebase.firestore
-
-                            if (selectedReportType == "Monthly") {
-                                val monthIndex = months.indexOf(monthlyMonth) + 1
-                                val year = java.util.Calendar.getInstance()
-                                    .get(java.util.Calendar.YEAR)
-                                if (selectedProgram.isEmpty() || monthIndex == 0) {
-                                    isLoading = false
-                                    return@Button
-                                }
-                                attendanceRecords.clear()
-                                val tempMap = mutableMapOf<String, AttendanceRecord>()
-                                var completedRequests = 0
-
-                                // We check all 31 possible days
-                                (1..31).forEach { day ->
-                                    val dateKey =
-                                        String.format("%d-%02d-%02d", year, monthIndex, day)
-
-                                    db.collection("attendance")
-                                        .document(dateKey)
-                                        .collection(selectedProgram)
-                                        .get()
-                                        .addOnSuccessListener { snapshot ->
-                                            snapshot.documents.forEach { doc ->
-                                                val studentId = doc.id
-                                                val status = doc.getString("status") ?: ""
-                                                val name = doc.getString("studentName") ?: "Unknown"
-                                                val roll = doc.getString("rollNumber") ?: "-"
-
-                                                val existingRecord =
-                                                    tempMap[studentId] ?: AttendanceRecord(
-                                                        studentId = studentId,
-                                                        studentName = name,
-                                                        rollNumber = roll
-                                                    )
-
-                                                val updatedMap =
-                                                    existingRecord.statusMap.toMutableMap()
-                                                updatedMap[String.format("%02d", day)] = status
-
-                                                tempMap[studentId] = existingRecord.copy(
-                                                    statusMap = updatedMap,
-                                                    totalPresent = updatedMap.values.count { it == "PRESENT" }
-                                                )
-                                            }
-
-
-                                            completedRequests++
-                                            if (completedRequests == 31) {
-                                                attendanceRecords.addAll(tempMap.values.sortedBy { it.rollNumber })
-                                                isLoading = false
-                                            }
-                                        }
-
-                                        .addOnFailureListener {
-                                            completedRequests++
-                                            if (completedRequests == 31) isLoading = false
-                                        }
-                                }
-
-                            } else {
-                                // DAILY REPORT LOGIC (Prevents showing empty list)
-                                db.collection("attendance")
-                                    .document(selectedDateText)
-                                    .collection(selectedProgram)
-                                    .get()
-                                    .addOnSuccessListener { snapshot ->
-                                        attendanceRecords.clear()
-                                        val fetched =
-                                            snapshot.toObjects(AttendanceRecord::class.java)
-                                        attendanceRecords.addAll(fetched)
-                                        isLoading = false
-                                    }
-                                    .addOnFailureListener { isLoading = false }
-                            }
-                        }, // This closes the onClick lambda
-
-
-                        modifier = Modifier
-                            .fillMaxWidth(),
-                        enabled = selectedProgram.isNotEmpty() // Enable only when a program is chosen
-                    ) {
-                        Text("Generate Report")
-                    }
-                    // --- DISPLAY THE FETCHED RECORDS ---
-
-                    Spacer(modifier = Modifier.height(80.dp))
-                }
-            }
-        }
-    }
-
-
 
 // --- HELPER COMPONENTS (PRIVATE TO THIS FILE) ---
 
@@ -1426,38 +791,6 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
         }
     }
 
-    @Composable
-    private fun ReportTypeCard(
-        title: String,
-        icon: ImageVector,
-        isSelected: Boolean,
-        modifier: Modifier = Modifier,
-        onClick: () -> Unit
-    ) {
-        Card(
-            modifier = modifier
-                .height(100.dp)
-                .clickable { onClick() },
-            border = BorderStroke(2.dp, if (isSelected) Color(0xFF047F79) else Color.Transparent),
-            colors = CardDefaults.cardColors(
-                containerColor = if (isSelected) Color(0xFF047F79).copy(alpha = 0.1f) else Color.White
-            )
-        ){
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(icon, null, tint = if (isSelected) Color(0xFF047F79) else Color.Gray)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = title,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isSelected) Color(0xFF047F79) else Color.Gray
-                )
-            }
-        }
-    }
 
     @Composable
     fun AttendanceItemCard(record: AttendanceRecord) {
@@ -1482,43 +815,31 @@ fun AttendanceDashboardScreen(navController: NavController, onBackClick: () -> U
         }
     }
 
-    @Composable
-    private fun StatusChip(status: AttendanceStatus) {
-        val (text, color) = when (status) {
-            AttendanceStatus.PRESENT -> "Present" to Color(0xFF4CAF50)
-            AttendanceStatus.ABSENT -> "Absent" to Color(0xFFF44336)
-            AttendanceStatus.LEAVE -> "Leave" to Color(0xFFFF9800)
-        }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(color.copy(alpha = 0.1f))
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            Text(
-                text = text,
-                color = color,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                fontWeight = FontWeight.Medium,
-                fontSize = 10.sp
-            )
-        }
-    }
+
 @Composable
 fun MonthlyAttendanceTable(records: List<AttendanceRecord>, selectedMonth: String) {
     val horizontalScrollState = rememberScrollState()
     val calendar = java.util.Calendar.getInstance()
-    val year = 2026
+    val year = calendar.get(java.util.Calendar.YEAR)
+
     val months = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
     val monthIdx = months.indexOf(selectedMonth).takeIf { it != -1 } ?: 0
 
     calendar.set(year, monthIdx, 1)
     val daysInMonth = calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
 
-    val nameWidth = 140.dp
-    val rollWidth = 70.dp
-    val dayWidth = 45.dp
-    val totalWidth = 80.dp
+    // Pre-calculate Sunday flags
+    val sundayFlags = (1..daysInMonth).map { day ->
+        calendar.set(year, monthIdx, day)
+        calendar.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY
+    }
+
+    // Standardized Widths
+    val nameWidth = 120.dp
+    val rollWidth = 80.dp
+    val dayWidth = 40.dp
+    val totalWidth = 70.dp
+    val headerHeight = 60.dp // Single source of truth for header alignment
 
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -1526,41 +847,68 @@ fun MonthlyAttendanceTable(records: List<AttendanceRecord>, selectedMonth: Strin
         elevation = CardDefaults.cardElevation(4.dp)
     ) {
         Column(modifier = Modifier.horizontalScroll(horizontalScrollState)) {
-            // HEADER ROW
+
+            // --- 1. HEADER ROW (Properly structured) ---
             Row(modifier = Modifier.background(Color(0xFF047F79))) {
-                TableCell("Name", width = nameWidth, isHeader = true)
-                TableCell("ID/Roll", width = rollWidth, isHeader = true)
+                TableCell("Name", width = nameWidth, isHeader = true, height = headerHeight)
+                TableCell("ID/Roll", width = rollWidth, isHeader = true, height = headerHeight)
+
                 for (day in 1..daysInMonth) {
                     calendar.set(year, monthIdx, day)
-                    val dayName = SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(calendar.time)
+                    val dayName = SimpleDateFormat("EEE", Locale.getDefault()).format(calendar.time)
                     val isSunday = dayName == "Sun"
 
-                    Box(modifier = Modifier.width(dayWidth).background(if (isSunday) Color.Red.copy(alpha = 0.7f) else Color.Transparent)) {
+                    Box(
+                        modifier = Modifier
+                            .width(dayWidth)
+                            .height(headerHeight)
+                            .background(if (isSunday) Color.Red.copy(alpha = 0.8f) else Color.Transparent)
+                            .border(0.5.dp, Color.White.copy(alpha = 0.3f)),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            TableCell(text = day.toString(), width = dayWidth, isHeader = true, backgroundColor = Color.Transparent)
-                            Text(text = dayName, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text(text = day.toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(text = dayName, color = Color.White.copy(alpha = 0.8f), fontSize = 8.sp)
                         }
                     }
                 }
-                TableCell("Total P", width = totalWidth, isHeader = true)
+                // Total column header must be OUTSIDE the day loop but INSIDE the Row
+                TableCell("Total P", width = totalWidth, isHeader = true, height = headerHeight)
             }
-            // DATA ROWS
-            records.forEach { person ->
-                Row(modifier = Modifier.border(0.5.dp, Color.LightGray.copy(alpha = 0.5f))) {
-                    TableCell(person.studentName, width = nameWidth, fontWeight = FontWeight.Bold)
-                    TableCell(person.rollNumber.ifEmpty { person.studentId.take(5) }, width = rollWidth)
 
-                    for (day in 1..daysInMonth) {
-                        val dayKey = String.format("%02d", day)
+            // --- 2. DATA ROWS (Properly structured) ---
+            // This loop must be OUTSIDE the Header Row
+            records.forEach { person ->
+                Row(modifier = Modifier
+                    .background(Color.White)
+                    .height(45.dp)
+                ) {
+                    TableCell(person.studentName, width = nameWidth, fontWeight = FontWeight.Bold)
+                    TableCell(person.rollNumber.ifEmpty { "-" }, width = rollWidth)
+
+                    sundayFlags.forEachIndexed { index, isSunday ->
+                        val dayKey = String.format("%02d", index + 1)
                         val status = person.statusMap[dayKey] ?: ""
 
-                        TableCell(
-                            text = if (status == "PRESENT") "P" else if (status == "ABSENT") "A" else "-",
-                            width = dayWidth,
-                            color = if (status == "PRESENT") Color(0xFF2E7D32) else if (status == "ABSENT") Color.Red else Color.Gray,
-                            fontWeight = FontWeight.Bold
-                        )
+                        if (isSunday) {
+                            TableCell("SUN", width = dayWidth, color = Color.Red, backgroundColor = Color.Red.copy(alpha = 0.05f))
+                        } else {
+                            val statusColor = when (status.uppercase()) {
+                                "PRESENT" -> Color(0xFF2E7D32)
+                                "ABSENT" -> Color.Red
+                                "LEAVE" -> Color(0xFFFF5722)
+                                else -> Color.Gray
+                            }
+                            val displayText = when (status.uppercase()) {
+                                "PRESENT" -> "P"
+                                "ABSENT" -> "A"
+                                "LEAVE" -> "L"
+                                else -> "-"
+                            }
+                            TableCell(displayText, width = dayWidth, color = statusColor, fontWeight = FontWeight.Bold)
+                        }
                     }
+                    // Total column data must be at the end of every row
                     TableCell(person.totalPresent.toString(), width = totalWidth, fontWeight = FontWeight.ExtraBold)
                 }
             }
@@ -1571,30 +919,34 @@ fun MonthlyAttendanceTable(records: List<AttendanceRecord>, selectedMonth: Strin
 // ---table for grid representation in  Monthly reports summary---
 @Composable
 fun TableCell(
-text: String,
-width: androidx.compose.ui.unit.Dp,
-isHeader: Boolean = false,
-color: Color = Color.Unspecified,
-backgroundColor: Color = Color.Transparent,
-fontWeight: FontWeight = FontWeight.Normal,
-fontSize: androidx.compose.ui.unit.TextUnit = 12.sp
+    text: String,
+    width: androidx.compose.ui.unit.Dp,
+    isHeader: Boolean = false,
+    color: Color = Color.Unspecified,
+    backgroundColor: Color = Color.Transparent,
+    fontWeight: FontWeight = FontWeight.Normal,
+    fontSize: androidx.compose.ui.unit.TextUnit = 11.sp,
+    height: androidx.compose.ui.unit.Dp = if (isHeader) 60.dp else 45.dp // Fixed height logic
 ) {
     Box(
         modifier = Modifier
             .width(width)
-            .height(if (isHeader) 40.dp else 50.dp)
+            .height(height)
             .background(backgroundColor)
-            .border(0.5.dp, if (isHeader) Color.White.copy(alpha = 0.3f) else Color.LightGray)
-            .padding(4.dp),
+            .border(
+                width = 0.5.dp,
+                color = if (isHeader) Color.White.copy(alpha = 0.3f) else Color.LightGray.copy(alpha = 0.5f)
+            ),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            // Header is always white, otherwise use the passed color
             color = if (isHeader) Color.White else color,
             fontWeight = if (isHeader) FontWeight.Bold else fontWeight,
             fontSize = fontSize,
-            maxLines = 1
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 2.dp)
         )
     }
 }

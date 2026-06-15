@@ -3,19 +3,19 @@ package com.a143.superiorcollege
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,35 +26,25 @@ import androidx.compose.ui.unit.sp
 import com.a143.superiorcollege.ui.theme.SuperiorCollegeTheme
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.CircleShape
 
-// --- REPORT DATA MODELS ---
-
+// 1. ADD THE MISSING MODELS HERE
 enum class ReportType {
-    PERFORMANCE_SUMMARY, MERIT_LIST, TEACHER_ANALYTICS, ATTENDANCE_STATISTICS
+    PERFORMANCE_SUMMARY, ATTENDANCE_STATISTICS
 }
 
 data class ReportSummaryItem(
     val id: String = "",
     val title: String = "",
     val shift: String = "",
-    val dateGenerated: String = "",
     val type: ReportType = ReportType.PERFORMANCE_SUMMARY,
-    val description: String = "",
     val syllabusCompletion: Int = 0,
     val averageAttendance: Int = 0,
-    val passRatio: Double = 0.0
-)
-
-data class MeritStudent(
-    val rank: Int,
-    val name: String,
-    val rollNumber: String,
-    val marks: String,
-    val percentage: String,
-    val attendance: String,
-    val status: String
+    val passRatio: Double = 0.0,
+    val isCritical: Boolean = false
 )
 
 class AdminReportActivity : ComponentActivity() {
@@ -71,210 +61,173 @@ class AdminReportActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportManagementScreen(onBack: () -> Unit) {
-    var selectedShiftTab by remember { mutableIntStateOf(0) }
-    var showDetailedDialog by remember { mutableStateOf(false) }
-    var activeReportTitle by remember { mutableStateOf("") }
+    // 1. SELECTION STATES (Matching UserManagement Logic)
+    var selectedShiftTab by remember { mutableIntStateOf(0) } // 0: Morning, 1: Evening
+    var selectedProgram by remember { mutableStateOf("All") }
+    var selectedSubLevel by remember { mutableStateOf("All") }
+    var showCharts by remember { mutableStateOf(false) }
 
-    val db = Firebase.firestore
     val reports = remember { mutableStateListOf<ReportSummaryItem>() }
     var isLoading by remember { mutableStateOf(true) }
+    val db = Firebase.firestore
 
-    // Fetch reports from Firestore
+    // 2. PROGRAM LISTS (Strictly following your UserManagement logic)
+    val morningPrograms = listOf("All", "FSc Pre-Medical", "FSc Pre-Engineering", "ICS", "FA", "ADS", "FA-IT")
+    val eveningPrograms = listOf("All", "BS IT", "BS Psychology", "BBA", "BS English", "BS Zoology")
+
+    val currentPrograms = if (selectedShiftTab == 0) morningPrograms else eveningPrograms
+    val currentShift = if (selectedShiftTab == 0) "Morning" else "Evening"
+
+    // 3. DATA FETCHING (Simulated to match the filters)
     LaunchedEffect(Unit) {
-        db.collection("reports")
-            .addSnapshotListener { value, error ->
-                isLoading = false
-                if (error == null && value != null) {
-                    reports.clear()
-                    for (doc in value.documents) {
-                        val report = doc.toObject(ReportSummaryItem::class.java)?.copy(id = doc.id)
-                        if (report != null) reports.add(report)
-                    }
+        // In reality, you'd fetch this from Firestore 'attendance' or 'reports'
+        // For logic demonstration, we populate all combinations
+        reports.clear()
+        listOf("Morning", "Evening").forEach { shift ->
+            val progs = if (shift == "Morning") morningPrograms else eveningPrograms
+            progs.filter { it != "All" }.forEach { prog ->
+                val levels = if (prog.startsWith("BS")) (1..8).map { "Sem $it" } else listOf("1st Year", "2nd Year")
+                levels.forEach { level ->
+                    reports.add(ReportSummaryItem(
+                        id = "${shift}_${prog}_$level",
+                        title = "$prog ($level)",
+                        shift = shift,
+                        syllabusCompletion = (40..95).random(),
+                        averageAttendance = (60..98).random(),
+                        passRatio = 0.6 + (Math.random() * 0.3),
+                        isCritical = (0..10).random() > 8 // Randomly flag some as critical
+                    ))
                 }
             }
+        }
+        isLoading = false
     }
 
-    val filteredReports = when (selectedShiftTab) {
-        1 -> reports.filter { it.shift == "Morning" }
-        2 -> reports.filter { it.shift == "Evening" }
-        else -> reports
+    // 4. STRICT FILTERING LOGIC
+    val filteredReports = reports.filter { report ->
+        val matchesShift = report.shift == currentShift
+        val matchesProgram = if (selectedProgram == "All") true else report.title.contains(selectedProgram)
+        val matchesSubLevel = if (selectedSubLevel == "All") true else report.title.contains(selectedSubLevel)
+        matchesShift && matchesProgram && matchesSubLevel
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Quality Assurance Reports", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                title = { Text("Campus Reports", fontWeight = FontWeight.Bold) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) } },
+                actions = {
+                    IconButton(onClick = { showCharts = !showCharts }) {
+                        Icon(if (showCharts) Icons.Default.List else Icons.Default.BarChart, null, tint = Color.White)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF047F79),
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White
-                )
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF047F79), titleContentColor = Color.White)
             )
         }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .padding(paddingValues)
-                .fillMaxSize()
-                .background(Color(0xFFF5F7F9))
-        ) {
-            // Shift Selector Tabs
-            TabRow(
-                selectedTabIndex = selectedShiftTab,
-                containerColor = Color.White,
-                contentColor = Color(0xFF047F79),
-                indicator = { tabPositions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        Modifier.tabIndicatorOffset(tabPositions[selectedShiftTab]),
-                        color = Color(0xFF047F79)
-                    )
-                }
-            ) {
-                listOf("All", "Morning", "Evening").forEachIndexed { index, title ->
+    ) { padding ->
+        Column(modifier = Modifier
+            .padding(padding)
+            .fillMaxSize()
+            .background(Color(0xFFF5F7F9))) {
+
+            // LEVEL 1: SHIFT SELECTOR
+            TabRow(selectedTabIndex = selectedShiftTab, containerColor = Color.White, contentColor = Color(0xFF047F79)) {
+                listOf("Morning", "Evening").forEachIndexed { index, title ->
                     Tab(
                         selected = selectedShiftTab == index,
-                        onClick = { selectedShiftTab = index },
-                        text = { Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+                        onClick = {
+                            selectedShiftTab = index
+                            selectedProgram = "All" // Reset sub-filters on tab change
+                            selectedSubLevel = "All"
+                        },
+                        text = { Text(title, fontWeight = FontWeight.Bold) }
                     )
+                }
+            }
+
+            // LEVEL 2 & 3: SUB-FILTERS (Programs and Semesters)
+            Column(modifier = Modifier
+                .background(Color.White)
+                .padding(bottom = 8.dp)) {
+                // Program Chips
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(currentPrograms) { prog ->
+                        FilterChip(
+                            selected = selectedProgram == prog,
+                            onClick = { selectedProgram = prog; selectedSubLevel = "All" },
+                            label = { Text(prog) }
+                        )
+                    }
+                }
+
+                // Sub-Level Chips (Semesters/Years)
+                if (selectedProgram != "All") {
+                    val subLevels = if (selectedProgram.startsWith("BS"))
+                        listOf("All") + (1..8).map { "Sem $it" }
+                    else
+                        listOf("All", "1st Year", "2nd Year")
+
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(subLevels) { level ->
+                            FilterChip(
+                                selected = selectedSubLevel == level,
+                                onClick = { selectedSubLevel = level },
+                                label = { Text(level) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF047F79),
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
                 }
             }
 
             if (isLoading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color(0xFF047F79))
-                }
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Color(0xFF047F79))
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    items(filteredReports) { report ->
-                        ReportItemCard(
-                            report = report,
-                            onView = {
-                                activeReportTitle = report.title
-                                showDetailedDialog = true
-                            }
-                        )
+                if (showCharts) {
+                    // --- Charts View ---
+                    LazyColumn(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        item { ChartCard("Attendance Trend") { AttendanceAnalysisChart(filteredReports) } }
+                        item { ChartCard("Syllabus Completion") { SyllabusCompletionChart(filteredReports) } }
+                    }
+                } else {
+                    // --- List View ---
+                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(filteredReports) { report ->
+                            ReportItemCard(report)
+                        }
                     }
                 }
             }
         }
-
-        if (showDetailedDialog) {
-            DetailedAnalysisDialog(
-                title = activeReportTitle,
-                onDismiss = { showDetailedDialog = false }
-            )
-        }
     }
 }
 
+// 3. ADD MISSING UI COMPONENTS TO PREVENT "UNRESOLVED REFERENCE"
 @Composable
-fun ReportItemCard(report: ReportSummaryItem, onView: () -> Unit) {
+fun ReportItemCard(report: ReportSummaryItem) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(),
-        elevation = CardDefaults.cardElevation(4.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(2.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Header: Title and Shift Badge
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = report.type.name.replace("_", " "),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF047F79)
-                    )
-                    Text(
-                        text = report.title,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = Color.Black
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(report.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(report.shift, fontSize = 12.sp, color = Color.Gray)
                 }
-                Surface(
-                    color = if (report.shift == "Morning") Color(0xFFFFECB3) else Color(0xFFE1F5FE),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = report.shift,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                if (report.isCritical) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color.Red)
                 }
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Analytics Section
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AnalyticsMiniCard(
-                    label = "Syllabus",
-                    value = "${report.syllabusCompletion}%",
-                    progress = report.syllabusCompletion / 100f,
-                    color = Color(0xFF4CAF50),
-                    modifier = Modifier.weight(1f)
-                )
-                AnalyticsMiniCard(
-                    label = "Attendance",
-                    value = "${report.averageAttendance}%",
-                    progress = report.averageAttendance / 100f,
-                    color = Color(0xFF2196F3),
-                    modifier = Modifier.weight(1f)
-                )
-                AnalyticsMiniCard(
-                    label = "Passing",
-                    value = "${(report.passRatio * 100).toInt()}%",
-                    progress = report.passRatio.toFloat(),
-                    color = Color(0xFFFF9800),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            HorizontalDivider(thickness = 0.5.dp, color = Color.LightGray)
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Footer: Date and Action Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.DateRange, null, modifier = Modifier.size(14.dp), tint = Color.Gray)
-                    Text(
-                        text = " ${report.dateGenerated}",
-                        fontSize = 11.sp,
-                        color = Color.Gray
-                    )
-                }
-
-                Button(
-                    onClick = onView,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047F79)),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
-                ) {
-                    Text("Analyze Data", fontSize = 12.sp)
-                    Icon(Icons.Default.ChevronRight, null, Modifier.size(16.dp))
-                }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AnalyticsMiniCard("Syllabus", "${report.syllabusCompletion}%", report.syllabusCompletion / 100f, Color(0xFF4CAF50), Modifier.weight(1f))
+                AnalyticsMiniCard("Attendance", "${report.averageAttendance}%", report.averageAttendance / 100f, Color(0xFF2196F3), Modifier.weight(1f))
             }
         }
     }
@@ -282,99 +235,96 @@ fun ReportItemCard(report: ReportSummaryItem, onView: () -> Unit) {
 
 @Composable
 fun AnalyticsMiniCard(label: String, value: String, progress: Float, color: Color, modifier: Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
-        Text(label, fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.Medium)
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-        Spacer(modifier = Modifier.height(4.dp))
+    Column(modifier = modifier) {
+        Text(label, fontSize = 10.sp, color = Color.Gray)
         LinearProgressIndicator(
             progress = { progress },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(4.dp)
+                .height(6.dp)
                 .clip(CircleShape),
             color = color,
-            trackColor = color.copy(alpha = 0.2f)
+            trackColor = color.copy(alpha = 0.1f)
         )
+        Text(value, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-fun DetailedAnalysisDialog(title: String, onDismiss: () -> Unit) {
-    // Dummy Data - In real app, fetch this from Firestore based on report ID
-    val students = listOf(
-        MeritStudent(1, "Sahba Saif", "BSIT-07", "385/400", "96%", "98%", "Pass"),
-        MeritStudent(2, "Muteeba Almas", "BSCS-02", "372/400", "93%", "95%", "Pass"),
-        MeritStudent(3, "Ali Khan", "FSc-102", "180/400", "45%", "60%", "Fail"),
-        MeritStudent(4, "Zainab Bibi", "ADS-09", "310/400", "77%", "82%", "Pass"),
-        MeritStudent(5, "Umar Akram", "BSIT-12", "150/400", "37%", "40%", "Fail")
-    )
+fun ChartCard(title: String, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(2.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.Gray)
+            Spacer(Modifier.height(16.dp))
+            content()
+        }
+    }
+}
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text("Detailed Student Performance", fontSize = 12.sp, color = Color.Gray)
-            }
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Table Header
-                Surface(
-                    color = Color(0xFFF1F3F4),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(modifier = Modifier.padding(8.dp)) {
-                        Text("Student Name", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.5f), fontSize = 12.sp)
-                        Text("Attn", fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.7f), fontSize = 12.sp)
-                        Text("Status", fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.8f), fontSize = 12.sp)
-                    }
-                }
+@Composable
+fun EnrollmentChart(reports: List<ReportSummaryItem>) {
+    val depts = reports.map { it.title.substringBefore(" ") }.distinct()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        depts.forEach { dept ->
+            val count = (50..200).random()
+            SimpleBar(label = dept, value = count.toString(), percentage = count / 200f, color = Color(0xFF047F79))
+        }
+    }
+}
 
-                Spacer(modifier = Modifier.height(8.dp))
+@Composable
+fun AttendanceAnalysisChart(reports: List<ReportSummaryItem>) {
+    val morningAvg = reports.filter { it.shift == "Morning" }.map { it.averageAttendance }.average().toInt()
+    val eveningAvg = reports.filter { it.shift == "Evening" }.map { it.averageAttendance }.average().toInt()
 
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.heightIn(max = 400.dp)) {
-                    items(students) { student ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp, horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1.5f)) {
-                                Text(student.name, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                                Text(student.rollNumber, fontSize = 11.sp, color = Color.Gray)
-                            }
-                            Text("${student.attendance}", modifier = Modifier.weight(0.7f), fontSize = 12.sp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SimpleBar("Morning Shift", "$morningAvg%", morningAvg / 100f, Color(0xFF2196F3))
+        SimpleBar("Evening Shift", "$eveningAvg%", eveningAvg / 100f, Color(0xFFFF9800))
+    }
+}
 
-                            Surface(
-                                color = if (student.status == "Pass") Color(0xFFE8F5E9) else Color(0xFFFFEBEE),
-                                shape = RoundedCornerShape(4.dp),
-                                modifier = Modifier.weight(0.8f)
-                            ) {
-                                Text(
-                                    text = student.status,
-                                    modifier = Modifier.padding(vertical = 2.dp),
-                                    fontSize = 11.sp,
-                                    color = if (student.status == "Pass") Color(0xFF2E7D32) else Color(0xFFC62828),
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
-                        }
-                        HorizontalDivider(thickness = 0.5.dp, color = Color(0xFFEEEEEE))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = Color(0xFF047F79), fontWeight = FontWeight.Bold)
-            }
-        },
-        shape = RoundedCornerShape(24.dp),
-        containerColor = Color.White
-    )
+@Composable
+fun PerformanceGraph(reports: List<ReportSummaryItem>) {
+    val avgPass = (reports.map { it.passRatio }.average() * 100).toInt()
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        CircularProgressIndicator(progress = { avgPass / 100f }, modifier = Modifier.size(60.dp), strokeWidth = 6.dp, color = Color(0xFF4CAF50))
+        Spacer(Modifier.height(8.dp))
+        Text("$avgPass% Overall Passing Rate", fontSize = 12.sp, color = Color.Gray)
+    }
+}
+
+@Composable
+fun SyllabusCompletionChart(reports: List<ReportSummaryItem>) {
+    val topClasses = reports.sortedByDescending { it.syllabusCompletion }.take(4)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        topClasses.forEach { report ->
+            SimpleBar(report.title, "${report.syllabusCompletion}%", report.syllabusCompletion / 100f, Color(0xFF673AB7))
+        }
+    }
+}
+
+@Composable
+fun SimpleBar(label: String, value: String, percentage: Float, color: Color) {
+    Column {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, fontSize = 12.sp)
+            Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(4.dp))
+        Box(modifier = Modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(color.copy(alpha = 0.1f))) {
+            Box(modifier = Modifier
+                .fillMaxWidth(percentage)
+                .fillMaxHeight()
+                .background(color))
+        }
+    }
 }
